@@ -1,0 +1,440 @@
+import { useState } from 'react'
+import {
+  ArrowRight,
+  Database,
+  Pencil,
+  PieChart,
+  PiggyBank,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+} from 'lucide-react'
+import { CategoryIcon } from '../components/CategoryIcon'
+import { CATEGORIES, CATEGORY_META } from '../data/demoData'
+import { Category, Expense, FinancialSummary, Screen } from '../types'
+import { formatDate, formatINR } from '../utils/format'
+
+interface DashboardScreenProps {
+  summary: FinancialSummary
+  expenses: Expense[]
+  hasDemoData: boolean
+  onNavigate: (screen: Screen) => void
+  onOpenBudgetEdit: () => void
+  onRequestDelete: (expense: Expense) => void
+  onClearDemoData: () => void
+  onResetDemoData: () => void
+}
+
+export function DashboardScreen({
+  summary,
+  expenses,
+  hasDemoData,
+  onNavigate,
+  onOpenBudgetEdit,
+  onRequestDelete,
+  onClearDemoData,
+  onResetDemoData,
+}: DashboardScreenProps) {
+  const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
+
+  const filteredExpenses =
+    selectedCategory === 'All'
+      ? expenses
+      : expenses.filter((e) => e.category === selectedCategory)
+
+  const clampedBudgetPct = Math.min(100, Math.max(0, summary.budgetUsedPercent))
+
+  const budgetBarColor = summary.isOverBudget
+    ? 'bg-rose-500'
+    : summary.budgetUsedPercent >= 75
+      ? 'bg-amber-500'
+      : 'bg-teal-500'
+
+  const savingsCoveragePct =
+    summary.savingsGoal > 0
+      ? Math.min(
+          100,
+          Math.max(0, (Math.max(0, summary.remainingBalance) / summary.savingsGoal) * 100)
+        )
+      : 100
+
+  return (
+    <div className="space-y-6">
+      {/* Demo Data Notice Banner */}
+      {hasDemoData && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-2xl border border-teal-200 bg-teal-50/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5">
+            <Sparkles
+              className="mt-0.5 h-4 w-4 shrink-0 text-teal-700"
+              aria-hidden="true"
+            />
+            <div className="text-xs sm:text-sm">
+              <span className="inline-flex items-center rounded-full bg-teal-700 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white mr-2">
+                Demo Data
+              </span>
+              <span className="text-slate-700">
+                Sample student pocket-money data is loaded so you can explore PocketWise right away.
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClearDemoData}
+            className="shrink-0 self-start rounded-lg border border-teal-300 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 sm:self-center"
+          >
+            Clear Demo Data
+          </button>
+        </div>
+      )}
+
+      {/* Hero Navy-Teal Balance Card */}
+      <section
+        aria-label="Monthly budget overview"
+        className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-[#152c4e] to-teal-800 p-6 text-white shadow-lg sm:p-7"
+      >
+        <div
+          className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-teal-400/15 blur-2xl"
+          aria-hidden="true"
+        />
+        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-teal-200">
+              Remaining Balance
+            </p>
+            <p
+              className={`mt-1 text-4xl font-extrabold tracking-tight sm:text-5xl ${
+                summary.isOverBudget ? 'text-rose-300' : 'text-white'
+              }`}
+            >
+              {formatINR(summary.remainingBalance)}
+            </p>
+            <p className="mt-1.5 text-xs text-slate-200/90 sm:text-sm">
+              {summary.isOverBudget
+                ? `You are ${formatINR(Math.abs(summary.remainingBalance))} over your monthly budget.`
+                : `${summary.budgetUsedPercent.toFixed(0)}% of your ${formatINR(summary.monthlyBudget)} monthly budget used.`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate('add-expense')}
+              className="inline-flex items-center gap-2 rounded-xl bg-teal-400 px-5 py-3 text-sm font-bold text-slate-950 shadow-md transition hover:bg-teal-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
+              Add Expense
+            </button>
+            <button
+              type="button"
+              onClick={onOpenBudgetEdit}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 py-3 text-sm font-semibold text-white backdrop-blur-xs transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
+            >
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+              Edit Budget
+            </button>
+          </div>
+        </div>
+
+        {/* 3 Key Metrics Row */}
+        <div className="relative mt-6 grid grid-cols-3 gap-2.5 border-t border-white/15 pt-5 sm:gap-4">
+          <div className="rounded-2xl bg-white/10 p-3 backdrop-blur-xs">
+            <p className="text-[11px] font-medium text-slate-200">
+              Monthly Budget
+            </p>
+            <p className="mt-0.5 text-base font-bold text-white sm:text-lg">
+              {formatINR(summary.monthlyBudget)}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white/10 p-3 backdrop-blur-xs">
+            <p className="text-[11px] font-medium text-slate-200">
+              Total Spent
+            </p>
+            <p className="mt-0.5 text-base font-bold text-white sm:text-lg">
+              {formatINR(summary.totalSpent)}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white/10 p-3 backdrop-blur-xs">
+            <p className="text-[11px] font-medium text-slate-200">
+              Savings Goal
+            </p>
+            <p className="mt-0.5 text-base font-bold text-teal-300 sm:text-lg">
+              {formatINR(summary.savingsGoal)}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Progress Bars Grid */}
+      <section
+        aria-label="Budget and savings progress"
+        className="grid gap-4 sm:grid-cols-2"
+      >
+        {/* Budget Used Progress */}
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-900">
+              Monthly Budget Used
+            </h2>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                summary.isOverBudget
+                  ? 'bg-rose-100 text-rose-700'
+                  : summary.budgetUsedPercent >= 75
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-teal-50 text-teal-800'
+              }`}
+            >
+              {summary.budgetUsedPercent.toFixed(1)}%
+            </span>
+          </div>
+
+          <div
+            className="mt-3 h-3 w-full overflow-hidden rounded-full bg-slate-100"
+            role="progressbar"
+            aria-label="Monthly budget used percentage"
+            aria-valuenow={Math.round(clampedBudgetPct)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${budgetBarColor}`}
+              style={{ width: `${clampedBudgetPct}%` }}
+            />
+          </div>
+
+          <div className="mt-2.5 flex items-center justify-between text-xs text-slate-600">
+            <span>Spent: {formatINR(summary.totalSpent)}</span>
+            <span>Budget: {formatINR(summary.monthlyBudget)}</span>
+          </div>
+        </div>
+
+        {/* Savings Goal Progress */}
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <PiggyBank className="h-4 w-4 text-teal-600" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-slate-900">
+                Savings Goal Status
+              </h2>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                summary.isSavingsGoalAtRisk
+                  ? 'bg-amber-100 text-amber-800'
+                  : 'bg-teal-50 text-teal-800'
+              }`}
+            >
+              {summary.isSavingsGoalAtRisk ? 'At Risk' : 'On Track'}
+            </span>
+          </div>
+
+          <div
+            className="mt-3 h-3 w-full overflow-hidden rounded-full bg-slate-100"
+            role="progressbar"
+            aria-label="Savings goal coverage"
+            aria-valuenow={Math.round(savingsCoveragePct)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                summary.isSavingsGoalAtRisk ? 'bg-amber-500' : 'bg-slate-900'
+              }`}
+              style={{ width: `${savingsCoveragePct}%` }}
+            />
+          </div>
+
+          <p className="mt-2.5 text-xs text-slate-600">
+            {summary.savingsGoal === 0
+              ? 'No savings goal set. Click Edit Budget to add one.'
+              : summary.isSavingsGoalAtRisk
+                ? `Remaining balance is ${formatINR(summary.savingsGoal - Math.max(0, summary.remainingBalance))} short of your ${formatINR(summary.savingsGoal)} goal.`
+                : `Goal of ${formatINR(summary.savingsGoal)} is protected. Safe to spend: ${formatINR(summary.spendableBeforeGoal)}.`}
+          </p>
+        </div>
+      </section>
+
+      {/* Quick Link to Spending Insights */}
+      <section aria-label="Spending insights shortcut">
+        <button
+          type="button"
+          onClick={() => onNavigate('insights')}
+          className="group flex w-full items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-teal-300 hover:bg-teal-50/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-teal-300">
+              <PieChart className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-900">
+                View Spending Insights &amp; Saving Tips
+              </p>
+              <p className="text-xs text-slate-600">
+                See category breakdown charts and math-based tips from your real expenses.
+              </p>
+            </div>
+          </div>
+          <ArrowRight
+            className="h-5 w-5 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-teal-700"
+            aria-hidden="true"
+          />
+        </button>
+      </section>
+
+      {/* Expense History Section */}
+      <section
+        aria-labelledby="expense-history-heading"
+        className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2
+              id="expense-history-heading"
+              className="text-base font-bold text-slate-900"
+            >
+              Expense History
+            </h2>
+            <p className="text-xs text-slate-500">
+              {expenses.length} {expenses.length === 1 ? 'entry' : 'entries'} recorded
+            </p>
+          </div>
+
+          {/* Category Filter Pills */}
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Filter expenses by category"
+          >
+            {(['All', ...CATEGORIES] as const).map((cat) => {
+              const active = selectedCategory === cat
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
+                    active
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {cat}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {filteredExpenses.length === 0 ? (
+          <div className="mt-6 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-8 text-center">
+            <p className="text-sm font-semibold text-slate-700">
+              {expenses.length === 0
+                ? 'No expenses logged yet.'
+                : `No expenses in ${selectedCategory}.`}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {expenses.length === 0
+                ? 'Add your first canteen, travel, or UPI spend to start tracking.'
+                : 'Switch the filter above or add a new expense.'}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => onNavigate('add-expense')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Add Expense
+              </button>
+              {expenses.length === 0 && (
+                <button
+                  type="button"
+                  onClick={onResetDemoData}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Load Demo Data
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <ul className="mt-4 divide-y divide-slate-100" aria-label="Expenses list">
+            {filteredExpenses.map((expense) => {
+              const meta = CATEGORY_META[expense.category]
+              return (
+                <li
+                  key={expense.id}
+                  className="flex items-center justify-between gap-3 py-3.5 first:pt-2 last:pb-1"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${meta.bgSoft} ${meta.text} ${meta.border}`}
+                    >
+                      <CategoryIcon category={expense.category} className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-semibold text-slate-900">
+                          {expense.category}
+                        </span>
+                        {expense.isDemo && (
+                          <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-teal-700 ring-1 ring-teal-200/80">
+                            Demo
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-xs text-slate-600">
+                        {expense.note || 'No note added'}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {formatDate(expense.date)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+                    <span className="text-sm font-bold text-slate-900 sm:text-base">
+                      {formatINR(expense.amount)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onRequestDelete(expense)}
+                      aria-label={`Delete ${expense.category} expense of ${formatINR(expense.amount)}`}
+                      className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
+
+      {/* Device-Local Storage Transparency Notice */}
+      <footer className="rounded-2xl border border-slate-200 bg-slate-100/80 px-4 py-3.5 text-xs text-slate-600">
+        <div className="flex items-start gap-2.5">
+          <Database
+            className="mt-0.5 h-4 w-4 shrink-0 text-slate-500"
+            aria-hidden="true"
+          />
+          <p className="leading-relaxed">
+            <strong className="font-semibold text-slate-800">
+              Device-Local Storage (Version 0):
+            </strong>{' '}
+            Your budget, savings goal, and expenses are saved only in this
+            browser&apos;s <code className="rounded bg-white px-1 py-0.5 font-mono text-[11px]">localStorage</code>.
+            They stay after refreshing on this device, but are not synced to a
+            cloud database, bank account, or UPI app.
+          </p>
+        </div>
+      </footer>
+    </div>
+  )
+}
