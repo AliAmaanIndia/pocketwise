@@ -1,12 +1,12 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { SlidersHorizontal, X } from 'lucide-react'
+import { Loader2, SlidersHorizontal, X } from 'lucide-react'
 import { formatINR } from '../utils/format'
 
 interface BudgetEditModalProps {
   isOpen: boolean
   monthlyBudget: number
   savingsGoal: number
-  onSave: (monthlyBudget: number, savingsGoal: number) => void
+  onSave: (monthlyBudget: number, savingsGoal: number) => Promise<void>
   onClose: () => void
 }
 
@@ -20,24 +20,32 @@ export function BudgetEditModal({
   const [budgetInput, setBudgetInput] = useState(String(monthlyBudget))
   const [goalInput, setGoalInput] = useState(String(savingsGoal))
   const [error, setError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
     if (isOpen) {
       setBudgetInput(String(monthlyBudget))
       setGoalInput(String(savingsGoal))
       setError('')
+      setIsSaving(false)
     }
   }, [isOpen, monthlyBudget, savingsGoal])
 
   if (!isOpen) return null
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (isSaving) return
+
     const parsedBudget = Number(budgetInput)
     const parsedGoal = Number(goalInput)
 
     if (!budgetInput.trim() || Number.isNaN(parsedBudget) || parsedBudget <= 0) {
       setError('Please enter a valid monthly budget greater than ₹0.')
+      return
+    }
+    if (parsedBudget > 10000000) {
+      setError('Monthly budget cannot exceed ₹1,00,00,000.')
       return
     }
     if (!goalInput.trim() || Number.isNaN(parsedGoal) || parsedGoal < 0) {
@@ -51,8 +59,23 @@ export function BudgetEditModal({
       return
     }
 
-    onSave(Math.round(parsedBudget * 100) / 100, Math.round(parsedGoal * 100) / 100)
-    onClose()
+    setError('')
+    setIsSaving(true)
+    try {
+      await onSave(
+        Math.round(parsedBudget * 100) / 100,
+        Math.round(parsedGoal * 100) / 100
+      )
+      onClose()
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not save budget and savings goal.'
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -83,8 +106,9 @@ export function BudgetEditModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={isSaving}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -162,15 +186,20 @@ export function BudgetEditModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+              disabled={isSaving}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+              disabled={isSaving}
+              className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
             >
-              Save Changes
+              {isSaving && (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              )}
+              {isSaving ? 'Saving...' : 'Save Changes'}
             </button>
           </div>
         </form>

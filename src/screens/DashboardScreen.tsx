@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import {
+  AlertCircle,
   ArrowRight,
-  Database,
+  Cloud,
+  CloudUpload,
+  Loader2,
   Pencil,
   PieChart,
   PiggyBank,
   Plus,
-  RotateCcw,
-  Sparkles,
+  RefreshCw,
   Trash2,
 } from 'lucide-react'
 import { CategoryIcon } from '../components/CategoryIcon'
@@ -18,25 +20,58 @@ import { formatDate, formatINR } from '../utils/format'
 interface DashboardScreenProps {
   summary: FinancialSummary
   expenses: Expense[]
-  hasDemoData: boolean
+  hasSavedBudget: boolean
+  isLoadingData: boolean
+  dataError: string | null
+  showImportBanner: boolean
+  importableLocalCount: number
+  onRetryLoad: () => void
   onNavigate: (screen: Screen) => void
   onOpenBudgetEdit: () => void
+  onRequestEdit: (expense: Expense) => void
   onRequestDelete: (expense: Expense) => void
-  onClearDemoData: () => void
-  onResetDemoData: () => void
+  onOpenLocalImport: () => void
+  onDismissImportBanner: () => void
 }
 
 export function DashboardScreen({
   summary,
   expenses,
-  hasDemoData,
+  hasSavedBudget,
+  isLoadingData,
+  dataError,
+  showImportBanner,
+  importableLocalCount,
+  onRetryLoad,
   onNavigate,
   onOpenBudgetEdit,
+  onRequestEdit,
   onRequestDelete,
-  onClearDemoData,
-  onResetDemoData,
+  onOpenLocalImport,
+  onDismissImportBanner,
 }: DashboardScreenProps) {
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
+
+  if (isLoadingData) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-[50vh] flex-col items-center justify-center rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-xs"
+      >
+        <Loader2
+          className="h-8 w-8 animate-spin text-teal-600"
+          aria-hidden="true"
+        />
+        <p className="mt-3 text-sm font-bold text-slate-900">
+          Loading your PocketWise account...
+        </p>
+        <p className="mt-1 text-xs text-slate-500">
+          Syncing your expenses, monthly budget, and savings goal from Supabase.
+        </p>
+      </div>
+    )
+  }
 
   const filteredExpenses =
     selectedCategory === 'All'
@@ -55,39 +90,78 @@ export function DashboardScreen({
     summary.savingsGoal > 0
       ? Math.min(
           100,
-          Math.max(0, (Math.max(0, summary.remainingBalance) / summary.savingsGoal) * 100)
+          Math.max(
+            0,
+            (Math.max(0, summary.remainingBalance) / summary.savingsGoal) * 100
+          )
         )
       : 100
 
   return (
     <div className="space-y-6">
-      {/* Demo Data Notice Banner */}
-      {hasDemoData && (
+      {/* Database Load Error Banner */}
+      {dataError && (
         <div
-          role="status"
-          className="flex flex-col gap-3 rounded-2xl border border-teal-200 bg-teal-50/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+          role="alert"
+          className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-rose-900 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+            <AlertCircle
+              className="mt-0.5 h-4 w-4 shrink-0 text-rose-600"
+              aria-hidden="true"
+            />
+            <span className="font-medium">{dataError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onRetryLoad}
+            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-rose-300 bg-white px-3.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 sm:self-center"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Optional One-Time Local Data Import Prompt (Never Automatic) */}
+      {showImportBanner && importableLocalCount > 0 && (
+        <div
+          role="region"
+          aria-label="Optional local data import"
+          className="flex flex-col gap-3 rounded-2xl border border-teal-200 bg-teal-50/80 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex items-start gap-2.5">
-            <Sparkles
+            <CloudUpload
               className="mt-0.5 h-4 w-4 shrink-0 text-teal-700"
               aria-hidden="true"
             />
             <div className="text-xs sm:text-sm">
-              <span className="inline-flex items-center rounded-full bg-teal-700 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white mr-2">
-                Demo Data
+              <span className="mr-2 inline-flex items-center rounded-full bg-teal-700 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                Optional Import
               </span>
               <span className="text-slate-700">
-                Sample student pocket-money data is loaded so you can explore PocketWise right away.
+                Found <strong>{importableLocalCount}</strong> device-local{' '}
+                {importableLocalCount === 1 ? 'record' : 'records'} on this
+                browser. Review before copying to your cloud account.
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClearDemoData}
-            className="shrink-0 self-start rounded-lg border border-teal-300 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 sm:self-center"
-          >
-            Clear Demo Data
-          </button>
+          <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
+            <button
+              type="button"
+              onClick={onOpenLocalImport}
+              className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+            >
+              Review &amp; Import
+            </button>
+            <button
+              type="button"
+              onClick={onDismissImportBanner}
+              className="rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+            >
+              Not Now
+            </button>
+          </div>
         </div>
       )}
 
@@ -117,6 +191,11 @@ export function DashboardScreen({
                 ? `You are ${formatINR(Math.abs(summary.remainingBalance))} over your monthly budget.`
                 : `${summary.budgetUsedPercent.toFixed(0)}% of your ${formatINR(summary.monthlyBudget)} monthly budget used.`}
             </p>
+            {!hasSavedBudget && (
+              <p className="mt-1 text-[11px] text-teal-200/90">
+                Showing starter budget ({formatINR(summary.monthlyBudget)}) — click Edit Budget to save yours.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -299,7 +378,8 @@ export function DashboardScreen({
               Expense History
             </h2>
             <p className="text-xs text-slate-500">
-              {expenses.length} {expenses.length === 1 ? 'entry' : 'entries'} recorded
+              {expenses.length} {expenses.length === 1 ? 'entry' : 'entries'}{' '}
+              synced to your account
             </p>
           </div>
 
@@ -333,12 +413,12 @@ export function DashboardScreen({
           <div className="mt-6 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-8 text-center">
             <p className="text-sm font-semibold text-slate-700">
               {expenses.length === 0
-                ? 'No expenses logged yet.'
+                ? 'No expenses logged in your account yet.'
                 : `No expenses in ${selectedCategory}.`}
             </p>
             <p className="mt-1 text-xs text-slate-500">
               {expenses.length === 0
-                ? 'Add your first canteen, travel, or UPI spend to start tracking.'
+                ? 'Add your first canteen, travel, or UPI spend to start tracking across devices.'
                 : 'Switch the filter above or add a new expense.'}
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
@@ -350,14 +430,14 @@ export function DashboardScreen({
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Add Expense
               </button>
-              {expenses.length === 0 && (
+              {expenses.length === 0 && importableLocalCount > 0 && (
                 <button
                   type="button"
-                  onClick={onResetDemoData}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                  onClick={onOpenLocalImport}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-white px-4 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Load Demo Data
+                  <CloudUpload className="h-3.5 w-3.5" aria-hidden="true" />
+                  Import Local Data ({importableLocalCount})
                 </button>
               )}
             </div>
@@ -382,9 +462,9 @@ export function DashboardScreen({
                         <span className="text-sm font-semibold text-slate-900">
                           {expense.category}
                         </span>
-                        {expense.isDemo && (
-                          <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-teal-700 ring-1 ring-teal-200/80">
-                            Demo
+                        {expense.legacyImportId && (
+                          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                            Imported
                           </span>
                         )}
                       </div>
@@ -397,10 +477,18 @@ export function DashboardScreen({
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                    <span className="text-sm font-bold text-slate-900 sm:text-base">
+                  <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+                    <span className="mr-1 text-sm font-bold text-slate-900 sm:text-base">
                       {formatINR(expense.amount)}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => onRequestEdit(expense)}
+                      aria-label={`Edit ${expense.category} expense of ${formatINR(expense.amount)}`}
+                      className="rounded-lg p-2 text-slate-400 transition hover:bg-teal-50 hover:text-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => onRequestDelete(expense)}
@@ -417,21 +505,20 @@ export function DashboardScreen({
         )}
       </section>
 
-      {/* Device-Local Storage Transparency Notice */}
+      {/* Cloud Storage & Privacy Notice */}
       <footer className="rounded-2xl border border-slate-200 bg-slate-100/80 px-4 py-3.5 text-xs text-slate-600">
         <div className="flex items-start gap-2.5">
-          <Database
-            className="mt-0.5 h-4 w-4 shrink-0 text-slate-500"
+          <Cloud
+            className="mt-0.5 h-4 w-4 shrink-0 text-teal-700"
             aria-hidden="true"
           />
           <p className="leading-relaxed">
             <strong className="font-semibold text-slate-800">
-              Device-Local Storage (Version 0):
+              Private Supabase Cloud Sync:
             </strong>{' '}
-            Your budget, savings goal, and expenses are saved only in this
-            browser&apos;s <code className="rounded bg-white px-1 py-0.5 font-mono text-[11px]">localStorage</code>.
-            They stay after refreshing on this device, but are not synced to a
-            cloud database, bank account, or UPI app.
+            Your expenses, monthly budget, and savings goal are stored securely
+            in your Supabase account with Row Level Security so only you can
+            access them. Any earlier browser-local backup stays safely untouched.
           </p>
         </div>
       </footer>

@@ -1,5 +1,11 @@
 import { FormEvent, useRef, useState } from 'react'
-import { ArrowLeft, CheckCircle2, IndianRupee } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  IndianRupee,
+  Loader2,
+} from 'lucide-react'
 import { CategoryIcon } from '../components/CategoryIcon'
 import { CATEGORIES, CATEGORY_META } from '../data/demoData'
 import { Category } from '../types'
@@ -11,7 +17,7 @@ interface AddExpenseScreenProps {
     category: Category
     note: string
     date: string
-  }) => void
+  }) => Promise<void>
   onCancel: () => void
 }
 
@@ -26,6 +32,7 @@ export function AddExpenseScreen({
   const [note, setNote] = useState('')
   const [date, setDate] = useState(getTodayISO())
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const submittingRef = useRef(false)
   const [errors, setErrors] = useState<{
     amount?: string
@@ -38,12 +45,14 @@ export function AddExpenseScreen({
     const next = !Number.isNaN(current) && current > 0 ? current + value : value
     setAmountInput(String(next))
     setErrors((prev) => ({ ...prev, amount: undefined }))
+    setSubmitError(null)
   }
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (submittingRef.current || isSubmitting) return
 
+    setSubmitError(null)
     const nextErrors: { amount?: string; category?: string; date?: string } = {}
     const parsedAmount = Number(amountInput)
 
@@ -69,12 +78,22 @@ export function AddExpenseScreen({
     submittingRef.current = true
     setIsSubmitting(true)
 
-    onSaveExpense({
-      amount: Math.round(parsedAmount * 100) / 100,
-      category: category as Category,
-      note: note.trim(),
-      date,
-    })
+    try {
+      await onSaveExpense({
+        amount: Math.round(parsedAmount * 100) / 100,
+        category: category as Category,
+        note: note.trim(),
+        date,
+      })
+    } catch (err) {
+      submittingRef.current = false
+      setIsSubmitting(false)
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Could not save expense right now. Please try again.'
+      )
+    }
   }
 
   return (
@@ -84,7 +103,8 @@ export function AddExpenseScreen({
         <button
           type="button"
           onClick={onCancel}
-          className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+          disabled={isSubmitting}
+          className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Back to Dashboard
@@ -108,10 +128,23 @@ export function AddExpenseScreen({
               Add New Expense
             </h1>
             <p className="text-xs text-slate-500">
-              Log a cash or UPI purchase in seconds.
+              Log a cash or UPI purchase securely to your PocketWise account.
             </p>
           </div>
         </div>
+
+        {submitError && (
+          <div
+            role="alert"
+            className="mt-5 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs font-semibold text-rose-800"
+          >
+            <AlertCircle
+              className="mt-0.5 h-4 w-4 shrink-0 text-rose-600"
+              aria-hidden="true"
+            />
+            <span>{submitError}</span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
           {/* Amount Field */}
@@ -136,6 +169,7 @@ export function AddExpenseScreen({
                 onChange={(e) => {
                   setAmountInput(e.target.value)
                   setErrors((prev) => ({ ...prev, amount: undefined }))
+                  setSubmitError(null)
                 }}
                 placeholder="0"
                 aria-invalid={Boolean(errors.amount)}
@@ -193,6 +227,7 @@ export function AddExpenseScreen({
                     onClick={() => {
                       setCategory(cat)
                       setErrors((prev) => ({ ...prev, category: undefined }))
+                      setSubmitError(null)
                     }}
                     aria-pressed={selected}
                     className={`flex items-start gap-3 rounded-2xl border p-3.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
@@ -278,7 +313,8 @@ export function AddExpenseScreen({
             <button
               type="button"
               onClick={onCancel}
-              className="w-full rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 sm:w-auto"
+              disabled={isSubmitting}
+              className="w-full rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 sm:w-auto"
             >
               Cancel
             </button>
@@ -287,7 +323,11 @@ export function AddExpenseScreen({
               disabled={isSubmitting}
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 sm:w-auto"
             >
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              {isSubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              )}
               {isSubmitting ? 'Saving...' : 'Save Expense'}
             </button>
           </div>

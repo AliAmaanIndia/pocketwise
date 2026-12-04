@@ -1,6 +1,14 @@
 export type Category = 'Food' | 'Travel' | 'Shopping' | 'Other'
 
-export type Screen = 'dashboard' | 'add-expense' | 'insights'
+export type AppScreen = 'dashboard' | 'add-expense' | 'insights' | 'profile'
+
+export type AuthScreen =
+  | 'login'
+  | 'signup'
+  | 'forgot-password'
+  | 'reset-password'
+
+export type Screen = AppScreen
 
 export interface Expense {
   id: string
@@ -9,6 +17,7 @@ export interface Expense {
   note: string
   date: string // YYYY-MM-DD
   isDemo?: boolean
+  legacyImportId?: string
 }
 
 export interface PocketWiseState {
