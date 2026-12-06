@@ -15,39 +15,40 @@ concurrency:
 
 jobs:
   build-android-apk:
-    name: Compile PocketWise.apk
+    name: Compile Signed PocketWise.apk
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify required GitHub Actions secrets
+      - name: Verify required secrets
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          missing=0
-          if [ -z "$VITE_SUPABASE_URL" ]; then
-            echo "::error::Missing required repository secret: VITE_SUPABASE_URL (Settings -> Secrets and variables -> Actions)."
-            missing=1
-          elif [[ "$VITE_SUPABASE_URL" != https://* ]]; then
-            echo "::error::VITE_SUPABASE_URL must use HTTPS."
-            missing=1
-          fi
+          for secret in VITE_SUPABASE_URL VITE_SUPABASE_PUBLISHABLE_KEY ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!secret}" ]; then
+              echo "::error::Missing required secret: $secret"
+              exit 1
+            fi
+          done
 
-          if [ -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ]; then
-            echo "::error::Missing required repository secret: VITE_SUPABASE_PUBLISHABLE_KEY (Settings -> Secrets and variables -> Actions)."
-            missing=1
-          elif [[ "$VITE_SUPABASE_PUBLISHABLE_KEY" == *"service_role"* ]] || [[ "$VITE_SUPABASE_PUBLISHABLE_KEY" == sb_secret_* ]]; then
-            echo "::error::Refusing to bundle a private/service-role Supabase key into the APK. Use only the public publishable key."
-            missing=1
-          fi
-
-          if [ "$missing" -ne 0 ]; then
+          if [[ "$VITE_SUPABASE_URL" != https://* ]]; then
+            echo "::error::Supabase URL must use HTTPS."
             exit 1
           fi
-          echo "Required client-safe environment secrets are present."
+
+          if [[ "$VITE_SUPABASE_PUBLISHABLE_KEY" != sb_publishable_* ]]; then
+            echo "::error::Use only the Supabase publishable key."
+            exit 1
+          fi
+
+          echo "All required secrets are configured."
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -55,7 +56,7 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Set up Java 21 (Temurin)
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -68,12 +69,12 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK Platform 36 and Build Tools
+      - name: Install Android SDK and Build Tools
         run: |
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Install npm dependencies from lockfile
+      - name: Install npm dependencies
         run: npm ci
 
       - name: Build PocketWise Vite bundle
@@ -82,39 +83,94 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build
 
-      - name: Verify Vite dist bundle exists
-        run: |
-          if [ ! -f "dist/index.html" ]; then
-            echo "::error::Vite build did not produce dist/index.html."
-            exit 1
-          fi
+      - name: Verify web bundle
+        run: test -f dist/index.html
 
-      - name: Synchronise web assets with Capacitor Android
+      - name: Synchronise Capacitor Android
         run: npx cap sync android
 
-      - name: Grant execute permission to Gradle wrapper
-        run: chmod +x android/gradlew
-
-      - name: Build installable Android Debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
-
-      - name: Verify and rename APK to PocketWise.apk
+      - name: Decode permanent signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          APK_SOURCE="android/app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -f "$APK_SOURCE" ]; then
-            echo "::error::Expected APK was not generated at $APK_SOURCE."
+          umask 077
+          KEYSTORE_PATH="$RUNNER_TEMP/pocketwise-release.keystore"
+
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+
+          chmod 600 "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+
+          if ! keytool -list \
+            -keystore "$KEYSTORE_PATH" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error::Invalid keystore, password or alias."
             exit 1
           fi
+
+          echo "Permanent signing keystore validated."
+
+      - name: Grant Gradle execution permission
+        run: chmod +x android/gradlew
+
+      - name: Build permanently signed release APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/pocketwise-release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK signature
+        run: |
+          APK_SOURCE="android/app/build/outputs/apk/release/app-release.apk"
+
+          if [ ! -f "$APK_SOURCE" ]; then
+            echo "::error::Signed release APK not found."
+            exit 1
+          fi
+
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+
+          VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "$APK_SOURCE")
+
+          echo "$VERIFY_OUTPUT"
+
+          CERT_SHA256=$(echo "$VERIFY_OUTPUT" | grep -m1 "Signer #1 certificate SHA-256 digest:" | awk -F': ' '{print $2}')
+
+          if [ -z "$CERT_SHA256" ]; then
+            echo "::error::Signing certificate verification failed."
+            exit 1
+          fi
+
           mkdir -p output
           cp "$APK_SOURCE" output/PocketWise.apk
-          ls -lh output/PocketWise.apk
-          sha256sum output/PocketWise.apk
 
-      - name: Upload PocketWise.apk artifact
+          APK_SHA256=$(sha256sum output/PocketWise.apk | awk '{print $1}')
+
+          {
+            echo "## PocketWise Signed Release APK"
+            echo ""
+            echo "- Application ID: com.pocketwise.app"
+            echo "- Artifact: PocketWise.apk"
+            echo "- Signing Certificate Public SHA-256: $CERT_SHA256"
+            echo "- APK File SHA-256: $APK_SHA256"
+            echo ""
+            echo "Verify the certificate fingerprint matches your permanent signing key."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload signed PocketWise APK
         uses: actions/upload-artifact@v4
         with:
           name: PocketWise-Android-APK
           path: output/PocketWise.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pocketwise-release.keystore"
