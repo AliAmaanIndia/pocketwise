@@ -31,13 +31,12 @@ export const SpendingDonutChart = memo(function SpendingDonutChart({
               : 'No expenses recorded yet'
           }
         >
-          {/* Background ring */}
           <circle
             cx="80"
             cy="80"
             r={radius}
             fill="transparent"
-            stroke="#e2e8f0"
+            stroke="#E7E2D9"
             strokeWidth="22"
           />
 
@@ -45,7 +44,7 @@ export const SpendingDonutChart = memo(function SpendingDonutChart({
             activeSlices.map((slice) => {
               const fraction = slice.amount / totalSpent
               const strokeLength = fraction * circumference
-              const gap = activeSlices.length > 1 ? 2 : 0
+              const gap = activeSlices.length > 1 ? 3 : 0
               const dashArray = `${Math.max(0, strokeLength - gap)} ${circumference}`
               const dashOffset = -cumulativeOffset
               cumulativeOffset += strokeLength
@@ -68,27 +67,30 @@ export const SpendingDonutChart = memo(function SpendingDonutChart({
         </svg>
 
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <span className="text-[11px] uppercase tracking-wider text-[#4D6357]">
             Total Spent
           </span>
-          <span className="mt-0.5 text-xl font-extrabold text-slate-900">
+          <span className="mt-0.5 font-display text-xl font-bold tabular-nums text-[#263B30]">
             {formatINR(totalSpent)}
           </span>
         </div>
       </div>
 
       {/* Legend */}
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
         {breakdown.map((item) => (
-          <div key={item.category} className="flex items-center gap-1.5 text-xs">
+          <div
+            key={item.category}
+            className="flex items-center gap-1.5 rounded-full border border-[#E3EBDF] bg-[#FFF9F0] px-2.5 py-1 text-xs"
+          >
             <span
               className="h-2.5 w-2.5 rounded-full"
               style={{ backgroundColor: CATEGORY_META[item.category].color }}
               aria-hidden="true"
             />
-            <span className="font-semibold text-slate-700">{item.category}</span>
-            <span className="text-slate-500">
-              ({item.percentOfSpent.toFixed(0)}%)
+            <span className="font-semibold text-[#263B30]">{item.category}</span>
+            <span className="tabular-nums text-[#4D6357]">
+              {item.percentOfSpent.toFixed(0)}%
             </span>
           </div>
         ))}

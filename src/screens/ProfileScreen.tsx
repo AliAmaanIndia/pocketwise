@@ -8,14 +8,20 @@ import {
   ChevronUp,
   Cloud,
   CloudUpload,
+  Cpu,
   Database,
+  KeyRound,
   Loader2,
   LogOut,
   Mail,
   Pencil,
   ShieldCheck,
-  UserCircle2,
+  Trash2,
 } from 'lucide-react'
+import { getAllPipProviderStatuses } from '../ai/pipOrchestrator'
+import { PipPrivacyConsent, PipProviderStatus } from '../ai/types'
+import { PipCharacter } from '../components/pip/PipCharacter'
+import { PlayButton, PlayCard } from '../components/ui/PlayUI'
 import { useAuth } from '../context/AuthContext'
 import { syncProfileDisplayName } from '../services/financeService'
 import { Expense, FinancialSummary, PocketWiseState, Screen } from '../types'
@@ -28,6 +34,11 @@ interface ProfileScreenProps {
   profileDisplayName: string | null
   legacyLocalState: PocketWiseState | null
   importableLocalCount: number
+  pipConsent: PipPrivacyConsent
+  pipMessageCount: number
+  pipSavedPlanCount: number
+  onPipConsentChange: (next: PipPrivacyConsent) => void
+  onClearPipHistory: () => void
   onNavigate: (screen: Screen) => void
   onNotify: (message: string) => void
   onDisplayNameSynced: (name: string) => void
@@ -42,6 +53,11 @@ export function ProfileScreen({
   profileDisplayName,
   legacyLocalState,
   importableLocalCount,
+  pipConsent,
+  pipMessageCount,
+  pipSavedPlanCount,
+  onPipConsentChange,
+  onClearPipHistory,
   onNavigate,
   onNotify,
   onDisplayNameSynced,
@@ -49,7 +65,8 @@ export function ProfileScreen({
   onLogout,
   isLoggingOut,
 }: ProfileScreenProps) {
-  const { user, updateDisplayName, resendVerificationEmail } = useAuth()
+  const { user, updateDisplayName, resendVerificationEmail, sendPasswordReset } =
+    useAuth()
 
   const currentDisplayName =
     profileDisplayName ||
@@ -65,8 +82,17 @@ export function ProfileScreen({
   const [actionError, setActionError] = useState<string | null>(null)
   const [isResending, setIsResending] = useState(false)
   const [resendCooldownSeconds, setResendCooldownSeconds] = useState(0)
-  const resendingRef = useRef(false)
+  const [isSendingReset, setIsSendingReset] = useState(false)
+  const [resetCooldownSeconds, setResetCooldownSeconds] = useState(0)
   const [showLocalPreview, setShowLocalPreview] = useState(false)
+  const [providerStatuses, setProviderStatuses] = useState<PipProviderStatus[]>([])
+
+  const resendingRef = useRef(false)
+  const resetRef = useRef(false)
+
+  useEffect(() => {
+    void getAllPipProviderStatuses().then(setProviderStatuses)
+  }, [])
 
   useEffect(() => {
     if (resendCooldownSeconds <= 0) return
@@ -75,6 +101,14 @@ export function ProfileScreen({
     }, 1000)
     return () => window.clearInterval(timer)
   }, [resendCooldownSeconds])
+
+  useEffect(() => {
+    if (resetCooldownSeconds <= 0) return
+    const timer = window.setInterval(() => {
+      setResetCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [resetCooldownSeconds])
 
   const isEmailVerified = Boolean(user?.email_confirmed_at)
   const memberSince = user?.created_at
@@ -121,11 +155,6 @@ export function ProfileScreen({
     }
   }
 
-  const handleLogout = async () => {
-    setActionError(null)
-    await onLogout()
-  }
-
   const handleResendVerification = async () => {
     if (
       !user?.email ||
@@ -153,46 +182,69 @@ export function ProfileScreen({
     }
   }
 
+  const handleSendPasswordReset = async () => {
+    if (
+      !user?.email ||
+      resetRef.current ||
+      isSendingReset ||
+      resetCooldownSeconds > 0
+    ) {
+      return
+    }
+    resetRef.current = true
+    setIsSendingReset(true)
+    setActionError(null)
+    try {
+      const result = await sendPasswordReset(user.email)
+      if (result.error) {
+        setActionError(result.error)
+        setResetCooldownSeconds(Math.max(60, result.retryAfterSeconds ?? 0))
+      } else {
+        onNotify(`Password reset link sent to ${user.email}.`)
+        setResetCooldownSeconds(60)
+      }
+    } finally {
+      resetRef.current = false
+      setIsSendingReset(false)
+    }
+  }
+
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <button
             type="button"
             onClick={() => onNavigate('dashboard')}
-            className="mb-1 inline-flex items-center gap-1.5 rounded-md text-xs font-semibold text-teal-700 hover:text-teal-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+            className="mb-1 inline-flex items-center gap-1.5 text-xs font-bold text-[#367E50] hover:underline"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Back to Dashboard
+            Back to Home
           </button>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            Student Profile
+          <h1 className="font-display text-2xl font-bold text-[#263B30]">
+            Profile &amp; Privacy
           </h1>
-          <p className="text-xs text-slate-500 sm:text-sm">
-            Manage your Supabase account, cloud sync, and optional local data import.
+          <p className="text-xs text-[#4D6357] sm:text-sm">
+            Account identity, Pip privacy permissions, local AI status, and cloud sync.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleLogout}
-          disabled={isLoggingOut}
-          className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+        <PlayButton
+          variant="danger"
+          size="sm"
+          loading={isLoggingOut}
+          icon={<LogOut className="h-4 w-4" aria-hidden="true" />}
+          onClick={() => void onLogout()}
         >
-          {isLoggingOut ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <LogOut className="h-4 w-4" aria-hidden="true" />
-          )}
           {isLoggingOut ? 'Logging out...' : 'Log Out'}
-        </button>
+        </PlayButton>
       </div>
 
       {actionError && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800"
+          className="flex items-start gap-2.5 rounded-2xl border border-[#FFB8A9] bg-[#FFF0EE] px-4 py-3 text-xs font-semibold text-[#BA1A1A]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{actionError}</span>
@@ -200,24 +252,18 @@ export function ProfileScreen({
       )}
 
       {/* Account Identity Card */}
-      <section
-        aria-labelledby="account-details-heading"
-        className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs"
-      >
+      <PlayCard tone="white" className="p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 to-teal-700 text-white shadow-sm">
-              <UserCircle2 className="h-8 w-8" aria-hidden="true" />
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#9ADCA9] bg-[#B9EBC5]">
+              <PipCharacter expression="happy" size="xs" />
             </div>
-            <div>
-              <h2
-                id="account-details-heading"
-                className="text-lg font-extrabold text-slate-900"
-              >
+            <div className="min-w-0">
+              <h2 className="truncate font-display text-lg font-bold text-[#263B30]">
                 {currentDisplayName}
               </h2>
-              <p className="flex items-center gap-1.5 text-xs text-slate-600">
-                <Mail className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              <p className="flex items-center gap-1.5 truncate text-xs text-[#4D6357]">
+                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {user?.email || 'No email'}
               </p>
             </div>
@@ -231,7 +277,7 @@ export function ProfileScreen({
                 setNameError(null)
                 setIsEditingName(true)
               }}
-              className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:self-center"
+              className="play-btn-secondary inline-flex min-h-[38px] items-center gap-1.5 self-start rounded-full px-4 py-1.5 text-xs font-semibold sm:self-center"
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
               Edit Name
@@ -242,12 +288,12 @@ export function ProfileScreen({
         {isEditingName && (
           <form
             onSubmit={handleSaveName}
-            className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"
+            className="mt-4 rounded-2xl border border-[#D0E8D8] bg-[#FFF9F0] p-4"
             noValidate
           >
             <label
               htmlFor="profile-display-name"
-              className="block text-xs font-semibold text-slate-700"
+              className="block text-xs font-semibold text-[#263B30]"
             >
               Display name
             </label>
@@ -261,53 +307,50 @@ export function ProfileScreen({
                   setNameInput(e.target.value)
                   setNameError(null)
                 }}
-                className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                className="flex-1 rounded-2xl border-[1.5px] border-[#D0E8D8] bg-white px-4 py-2.5 text-sm text-[#263B30] focus:border-[#367E50] focus:outline-none"
               />
               <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={isSavingName}
-                  className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700 disabled:opacity-60"
-                >
-                  {isSavingName ? 'Saving...' : 'Save'}
-                </button>
-                <button
+                <PlayButton type="submit" size="sm" loading={isSavingName}>
+                  Save
+                </PlayButton>
+                <PlayButton
                   type="button"
+                  size="sm"
+                  variant="secondary"
                   onClick={() => setIsEditingName(false)}
-                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                 >
                   Cancel
-                </button>
+                </PlayButton>
               </div>
             </div>
             {nameError && (
-              <p role="alert" className="mt-1.5 text-xs font-semibold text-rose-600">
+              <p role="alert" className="mt-1.5 text-xs font-semibold text-[#BA1A1A]">
                 {nameError}
               </p>
             )}
           </form>
         )}
 
-        <div className="mt-5 grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2">
-          <div className="rounded-2xl bg-slate-50 p-3.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <div className="mt-5 grid gap-3 border-t border-[#EEF2EB] pt-4 sm:grid-cols-2">
+          <div className="rounded-2xl bg-[#FFF9F0] p-3.5 border border-[#E3EBDF]">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#4D6357]">
               Email Verification
             </p>
             <div className="mt-1 flex items-center justify-between gap-2">
               <span
-                className={`inline-flex items-center gap-1.5 text-sm font-bold ${
-                  isEmailVerified ? 'text-teal-700' : 'text-amber-700'
+                className={`inline-flex items-center gap-1.5 font-display text-sm font-bold ${
+                  isEmailVerified ? 'text-[#367E50]' : 'text-[#755A1C]'
                 }`}
               >
                 <BadgeCheck className="h-4 w-4" aria-hidden="true" />
-                {isEmailVerified ? 'Verified' : 'Pending verification'}
+                {isEmailVerified ? 'Verified' : 'Pending'}
               </span>
               {!isEmailVerified && (
                 <button
                   type="button"
-                  onClick={handleResendVerification}
+                  onClick={() => void handleResendVerification()}
                   disabled={isResending || resendCooldownSeconds > 0}
-                  className="text-xs font-bold text-teal-700 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                  className="text-xs font-bold text-[#367E50] hover:underline disabled:opacity-50"
                 >
                   {isResending
                     ? 'Sending...'
@@ -319,177 +362,294 @@ export function ProfileScreen({
             </div>
           </div>
 
-          <div className="rounded-2xl bg-slate-50 p-3.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Account Created
+          <div className="rounded-2xl bg-[#FFF9F0] p-3.5 border border-[#E3EBDF]">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#4D6357]">
+              Member Since
             </p>
-            <p className="mt-1 flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <Calendar className="h-4 w-4 text-slate-400" aria-hidden="true" />
+            <p className="mt-1 flex items-center gap-1.5 font-display text-sm font-bold text-[#263B30]">
+              <Calendar className="h-4 w-4 text-[#4D6357]" aria-hidden="true" />
               {memberSince}
             </p>
           </div>
         </div>
-      </section>
 
-      {/* Cloud Sync Summary */}
-      <section
-        aria-labelledby="cloud-sync-heading"
-        className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs"
-      >
+        {/* Password Recovery Access */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E3EBDF] bg-[#F6F0E7] px-4 py-3 text-xs">
+          <span className="font-semibold text-[#263B30]">
+            Need to update your password?
+          </span>
+          <button
+            type="button"
+            disabled={isSendingReset || resetCooldownSeconds > 0}
+            onClick={() => void handleSendPasswordReset()}
+            className="inline-flex items-center gap-1.5 font-bold text-[#367E50] hover:underline disabled:opacity-50"
+          >
+            {isSendingReset ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            {resetCooldownSeconds > 0
+              ? `Wait ${formatRetryDuration(resetCooldownSeconds)}`
+              : 'Email Reset Link'}
+          </button>
+        </div>
+      </PlayCard>
+
+      {/* Pip Privacy & AI Model Status */}
+      <PlayCard tone="white" className="p-5">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-teal-300">
-            <Cloud className="h-5 w-5" aria-hidden="true" />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#DCD0FF] text-[#1E1539]">
+            <Cpu className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h2
-              id="cloud-sync-heading"
-              className="text-base font-bold text-slate-900"
-            >
-              Your Supabase Cloud Account
+            <h2 className="font-display text-base font-bold text-[#263B30]">
+              Pip Privacy &amp; Local AI Controls
             </h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-              Private records synced strictly to your signed-in account. When you
-              log out, cached data is cleared immediately from memory.
+            <p className="mt-0.5 text-xs leading-relaxed text-[#4D6357]">
+              Pip never sends your data to third-party cloud AI APIs and keeps
+              chat strictly in session memory (cleared automatically on logout).
             </p>
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2.5 rounded-2xl bg-slate-50 p-3.5 text-center">
-          <div>
-            <p className="text-[11px] font-medium text-slate-500">
-              Cloud Entries
+        <div className="mt-4 space-y-2 text-xs">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#E3EBDF] bg-[#FFF9F0] px-3.5 py-2.5">
+            <span className="font-semibold text-[#263B30]">
+              Share monthly spending summary with Pip
+            </span>
+            <input
+              type="checkbox"
+              checked={pipConsent.shareMonthlySummary}
+              onChange={(e) =>
+                onPipConsentChange({
+                  ...pipConsent,
+                  shareMonthlySummary: e.target.checked,
+                })
+              }
+              className="h-4 w-4 accent-[#367E50]"
+            />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#E3EBDF] bg-[#FFF9F0] px-3.5 py-2.5">
+            <span className="font-semibold text-[#263B30]">
+              Share monthly budget summary with Pip
+            </span>
+            <input
+              type="checkbox"
+              checked={pipConsent.shareBudgetSummary}
+              onChange={(e) =>
+                onPipConsentChange({
+                  ...pipConsent,
+                  shareBudgetSummary: e.target.checked,
+                })
+              }
+              className="h-4 w-4 accent-[#367E50]"
+            />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#E3EBDF] bg-[#FFF9F0] px-3.5 py-2.5">
+            <span className="font-semibold text-[#263B30]">
+              Share primary savings goal with Pip
+            </span>
+            <input
+              type="checkbox"
+              checked={pipConsent.shareSelectedSavingsGoal}
+              onChange={(e) =>
+                onPipConsentChange({
+                  ...pipConsent,
+                  shareSelectedSavingsGoal: e.target.checked,
+                })
+              }
+              className="h-4 w-4 accent-[#367E50]"
+            />
+          </label>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#F6F0E7] px-3.5 py-2.5 text-xs">
+          <span className="text-[#4D6357]">
+            Session history: <strong>{pipMessageCount}</strong> messages ·{' '}
+            <strong>{pipSavedPlanCount}</strong> saved drafts
+          </span>
+          <button
+            type="button"
+            disabled={pipMessageCount === 0 && pipSavedPlanCount === 0}
+            onClick={() => {
+              onClearPipHistory()
+              onNotify('Cleared Pip conversation history from memory.')
+            }}
+            className="inline-flex items-center gap-1 font-bold text-[#BA1A1A] hover:underline disabled:opacity-45"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Clear Pip History
+          </button>
+        </div>
+
+        {/* Honest Local AI Provider Diagnostics */}
+        {providerStatuses.length > 0 && (
+          <div className="mt-4 space-y-2 border-t border-[#EEF2EB] pt-4">
+            <p className="font-display text-xs font-bold uppercase tracking-wide text-[#4D6357]">
+              Local AI Runtime Compatibility
             </p>
-            <p className="text-base font-extrabold text-slate-900">
+            {providerStatuses.map((status) => (
+              <div
+                key={status.id}
+                className="rounded-2xl border border-[#E3EBDF] bg-[#FFF9F0] p-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display font-bold text-[#263B30]">
+                    {status.label}
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                      status.available
+                        ? 'bg-[#B9EBC5] text-[#07381E]'
+                        : 'bg-[#E7E2D9] text-[#4D6357]'
+                    }`}
+                  >
+                    {status.available ? 'Active' : 'Unavailable'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#4D6357]">
+                  {status.available
+                    ? status.description
+                    : status.reasonUnavailable ?? status.description}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </PlayCard>
+
+      {/* Supabase Cloud Summary */}
+      <PlayCard tone="white" className="p-5">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#B9EBC5] text-[#07381E]">
+            <Cloud className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-[#263B30]">
+              Supabase Cloud Account
+            </h2>
+            <p className="mt-0.5 text-xs leading-relaxed text-[#4D6357]">
+              Private records synced strictly to your signed-in account with Row
+              Level Security.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-3 gap-2.5 rounded-2xl bg-[#FFF9F0] p-3.5 text-center border border-[#E3EBDF]">
+          <div>
+            <p className="text-[11px] text-[#4D6357]">Cloud Entries</p>
+            <p className="font-display text-base font-bold tabular-nums text-[#263B30]">
               {expenses.length}
             </p>
           </div>
           <div>
-            <p className="text-[11px] font-medium text-slate-500">
-              Total Spent
-            </p>
-            <p className="text-base font-extrabold text-slate-900">
+            <p className="text-[11px] text-[#4D6357]">Total Spent</p>
+            <p className="font-display text-base font-bold tabular-nums text-[#263B30]">
               {formatINR(summary.totalSpent)}
             </p>
           </div>
           <div>
-            <p className="text-[11px] font-medium text-slate-500">
-              Monthly Budget
-            </p>
-            <p className="text-base font-extrabold text-teal-700">
+            <p className="text-[11px] text-[#4D6357]">Monthly Budget</p>
+            <p className="font-display text-base font-bold tabular-nums text-[#367E50]">
               {formatINR(summary.monthlyBudget)}
             </p>
           </div>
         </div>
-      </section>
+      </PlayCard>
 
-      {/* Preserved Device-Local Backup & Optional One-Time Import */}
-      <section
-        aria-labelledby="local-data-heading"
-        className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs"
-      >
+      {/* Preserved Device-Local Backup & One-Time Import */}
+      <PlayCard tone="white" className="p-5">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#FFD98E]/70 text-[#402D00]">
             <Database className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h2
-              id="local-data-heading"
-              className="text-base font-bold text-slate-900"
-            >
+            <h2 className="font-display text-base font-bold text-[#263B30]">
               Device-Local Backup &amp; One-Time Import
             </h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-              Pre-cloud <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">localStorage</code>{' '}
-              records are never automatically imported or deleted. You can review
-              them below and explicitly import only records that belong to you.
+            <p className="mt-0.5 text-xs leading-relaxed text-[#4D6357]">
+              Pre-cloud <code className="rounded bg-[#EEF2EB] px-1 py-0.5 font-mono text-[11px]">localStorage</code>{' '}
+              records are never automatically imported or deleted.
             </p>
           </div>
         </div>
 
         {!legacyLocalState ? (
-          <p className="mt-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
-            No pre-cloud device-local records found in this browser.
+          <p className="mt-4 rounded-2xl border border-dashed border-[#D0E8D8] bg-[#FFF9F0] p-4 text-center text-xs text-[#4D6357]">
+            No pre-cloud device-local records found on this device.
           </p>
         ) : (
           <>
-            <div className="mt-4 grid grid-cols-3 gap-2.5 rounded-2xl bg-slate-50 p-3.5 text-center">
+            <div className="mt-4 grid grid-cols-3 gap-2.5 rounded-2xl bg-[#FFF9F0] p-3.5 text-center border border-[#E3EBDF]">
               <div>
-                <p className="text-[11px] font-medium text-slate-500">
-                  Local Entries
-                </p>
-                <p className="text-base font-extrabold text-slate-900">
+                <p className="text-[11px] text-[#4D6357]">Local Entries</p>
+                <p className="font-display text-base font-bold tabular-nums text-[#263B30]">
                   {localExpenses.length}
                 </p>
               </div>
               <div>
-                <p className="text-[11px] font-medium text-slate-500">
-                  Local Total
-                </p>
-                <p className="text-base font-extrabold text-slate-900">
+                <p className="text-[11px] text-[#4D6357]">Local Total</p>
+                <p className="font-display text-base font-bold tabular-nums text-[#263B30]">
                   {formatINR(localSpentTotal)}
                 </p>
               </div>
               <div>
-                <p className="text-[11px] font-medium text-slate-500">
-                  Not Yet Imported
-                </p>
-                <p className="text-base font-extrabold text-teal-700">
+                <p className="text-[11px] text-[#4D6357]">Importable</p>
+                <p className="font-display text-base font-bold tabular-nums text-[#367E50]">
                   {importableLocalCount}
                 </p>
               </div>
             </div>
 
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-              <button
-                type="button"
+              <PlayButton
+                size="sm"
+                fullWidth
+                icon={<CloudUpload className="h-4 w-4" aria-hidden="true" />}
                 onClick={onOpenLocalImport}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
               >
-                <CloudUpload className="h-4 w-4" aria-hidden="true" />
                 Review &amp; Import Local Data
-              </button>
-              <button
-                type="button"
+              </PlayButton>
+              <PlayButton
+                size="sm"
+                variant="secondary"
                 onClick={() => setShowLocalPreview((prev) => !prev)}
                 aria-expanded={showLocalPreview}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                icon={
+                  showLocalPreview ? (
+                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                  )
+                }
               >
-                <span>Quick Preview</span>
-                {showLocalPreview ? (
-                  <ChevronUp className="h-4 w-4 text-slate-400" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 text-slate-400" aria-hidden="true" />
-                )}
-              </button>
+                Preview
+              </PlayButton>
             </div>
 
             {showLocalPreview && (
-              <div className="mt-3 max-h-52 overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+              <div className="mt-3 max-h-52 overflow-y-auto overscroll-contain rounded-2xl border border-[#E3EBDF] bg-[#FFF9F0] p-3">
                 {localExpenses.length === 0 ? (
-                  <p className="py-2 text-center text-xs text-slate-500">
+                  <p className="py-2 text-center text-xs text-[#4D6357]">
                     No local expenses saved on this device.
                   </p>
                 ) : (
-                  <ul className="divide-y divide-slate-200/70 text-xs">
+                  <ul className="divide-y divide-[#E3EBDF] text-xs">
                     {localExpenses.map((exp) => (
                       <li
                         key={exp.id}
                         className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
                       >
                         <div className="min-w-0">
-                          <span className="font-semibold text-slate-800">
+                          <span className="font-semibold text-[#263B30]">
                             {exp.category}
                           </span>
-                          {exp.isDemo && (
-                            <span className="ml-1.5 rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
-                              Demo
-                            </span>
-                          )}
-                          <p className="truncate text-[11px] text-slate-500">
+                          <p className="truncate text-[11px] text-[#4D6357]">
                             {exp.note || 'No note'} · {formatDate(exp.date)}
                           </p>
                         </div>
-                        <span className="shrink-0 font-bold text-slate-900">
+                        <span className="shrink-0 font-display font-bold tabular-nums text-[#263B30]">
                           {formatINR(exp.amount)}
                         </span>
                       </li>
@@ -500,15 +660,16 @@ export function ProfileScreen({
             )}
           </>
         )}
-      </section>
+      </PlayCard>
 
-      {/* Security Summary Footer */}
-      <div className="flex items-center gap-2.5 rounded-2xl border border-slate-200 bg-slate-100/80 px-4 py-3 text-xs text-slate-600">
-        <ShieldCheck className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
-        <span>
-          Protected by Supabase Auth &amp; Row Level Security. PocketWise never
-          stores your password or another user&apos;s cloud records in browser
-          storage.
+      {/* Version & Security Footer */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E3EBDF] bg-[#F6F0E7] px-4 py-3 text-xs text-[#4D6357]">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-[#367E50]" aria-hidden="true" />
+          <span>Protected by Supabase Auth &amp; Row Level Security.</span>
+        </div>
+        <span className="font-display font-semibold text-[#263B30]">
+          PocketWise Play v1.1.0
         </span>
       </div>
     </div>

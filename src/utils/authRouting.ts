@@ -3,9 +3,13 @@ import { AuthScreen, AppScreen } from '../types'
 
 export const APP_SCREEN_PATHS: Record<AppScreen, string> = {
   dashboard: '/dashboard',
+  activity: '/activity',
   'add-expense': '/add-expense',
-  insights: '/insights',
+  'ask-pip': '/ask-pip',
   profile: '/profile',
+  budgets: '/budgets',
+  'savings-goals': '/savings-goals',
+  insights: '/insights',
 }
 
 export const AUTH_SCREEN_PATHS: Record<AuthScreen, string> = {
@@ -18,9 +22,13 @@ export const AUTH_SCREEN_PATHS: Record<AuthScreen, string> = {
 export function parseAppScreenFromPath(pathname: string): AppScreen | null {
   const normalized = pathname.replace(/\/+$/, '') || '/'
   if (normalized === '/' || normalized === '/dashboard') return 'dashboard'
+  if (normalized === '/activity') return 'activity'
   if (normalized === '/add-expense') return 'add-expense'
-  if (normalized === '/insights') return 'insights'
+  if (normalized === '/ask-pip') return 'ask-pip'
   if (normalized === '/profile') return 'profile'
+  if (normalized === '/budgets') return 'budgets'
+  if (normalized === '/savings-goals') return 'savings-goals'
+  if (normalized === '/insights') return 'insights'
   return null
 }
 

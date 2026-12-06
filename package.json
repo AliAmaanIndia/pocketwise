@@ -1,14 +1,16 @@
 {
   "name": "pocketwise",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc -b && vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "preview": "vite preview",
     "cap:sync:android": "npx cap sync android",
-    "assets:android": "node scripts/generate-brand-assets.mjs && npx capacitor-assets generate --android --iconBackgroundColor #0F172A --iconBackgroundColorDark #0F172A --splashBackgroundColor #0F172A --splashBackgroundColorDark #0F172A"
+    "assets:android": "node scripts/generate-brand-assets.mjs && npx capacitor-assets generate --android --iconBackgroundColor #367E50 --iconBackgroundColorDark #367E50 --splashBackgroundColor #FFF9F0 --splashBackgroundColorDark #FFF9F0"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
@@ -17,6 +19,8 @@
     "@capacitor/keyboard": "^8.0.6",
     "@capacitor/splash-screen": "^8.0.2",
     "@capacitor/status-bar": "^8.0.4",
+    "@fontsource/fredoka": "^5.3.0",
+    "@fontsource/varela-round": "^5.3.0",
     "@supabase/supabase-js": "^2.119.2",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
@@ -31,6 +35,7 @@
     "@vitejs/plugin-react": "^4.5.0",
     "tailwindcss": "^4.1.7",
     "typescript": "~5.8.3",
-    "vite": "^6.3.5"
+    "vite": "^6.3.5",
+    "vitest": "^5.1.2"
   }
 }

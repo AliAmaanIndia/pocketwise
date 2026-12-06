@@ -223,7 +223,7 @@ export function SignupScreen({ onNavigateAuth }: SignupScreenProps) {
             <button
               type="button"
               onClick={() => onNavigateAuth('login')}
-              className="w-full rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+              className="play-btn-primary min-h-[48px] w-full rounded-full px-5 py-3 font-display text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50]"
             >
               Go to Log In
             </button>
@@ -265,7 +265,7 @@ export function SignupScreen({ onNavigateAuth }: SignupScreenProps) {
           <button
             type="button"
             onClick={() => onNavigateAuth('login')}
-            className="rounded font-bold text-teal-700 hover:text-teal-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+            className="rounded font-bold text-[#367E50] hover:text-[#216B3F] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50]"
           >
             Log in
           </button>
@@ -498,7 +498,7 @@ export function SignupScreen({ onNavigateAuth }: SignupScreenProps) {
         <button
           type="submit"
           disabled={submitDisabled}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+          className="play-btn-primary inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full px-5 py-3 font-display text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50]"
         >
           {isSubmitting ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

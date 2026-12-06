@@ -1,5 +1,6 @@
 import { ReactNode } from 'react'
-import { ShieldCheck, Wallet } from 'lucide-react'
+import { ShieldCheck } from 'lucide-react'
+import { PipCharacter } from './pip/PipCharacter'
 
 interface AuthLayoutProps {
   title: string
@@ -15,46 +16,55 @@ export function AuthLayout({
   footer,
 }: AuthLayoutProps) {
   return (
-    <div className="pt-safe pb-safe min-h-[100dvh] bg-gradient-to-b from-slate-50 via-slate-50 to-teal-50/40 px-4 py-8 sm:px-6 sm:py-12">
+    <div className="pt-safe pb-safe min-h-[100dvh] bg-[#FFF9F0] px-4 py-8 sm:px-6 sm:py-12">
       <div className="mx-auto w-full max-w-md space-y-6">
-        {/* Brand Header */}
+        {/* Brand Header with Pip */}
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 to-teal-700 text-white shadow-md">
-            <Wallet className="h-6 w-6" aria-hidden="true" />
+          <div className="flex h-20 w-20 items-center justify-center rounded-3xl border-[1.5px] border-[#9ADCA9] bg-[#B9EBC5] shadow-[0_6px_18px_rgba(38,59,48,0.08)]">
+            <PipCharacter expression="waving" size="sm" animateFloat />
           </div>
-          <span className="mt-3 text-xl font-extrabold tracking-tight text-slate-900">
-            Pocket<span className="text-teal-600">Wise</span>
+          <span className="mt-3 font-display text-2xl font-bold tracking-tight text-[#263B30]">
+            Pocket<span className="text-[#367E50]">Wise</span>{' '}
+            <span className="rounded-full bg-[#DCD0FF] px-2.5 py-0.5 align-middle text-xs font-semibold text-[#1E1539]">
+              Play
+            </span>
           </span>
-          <span className="text-xs font-medium text-slate-500">
-            Student Personal Finance Companion
+          <span className="mt-0.5 text-xs text-[#4D6357]">
+            Calm, playful student money companion
           </span>
         </div>
 
         {/* Auth Card */}
         <section
           aria-labelledby="auth-screen-title"
-          className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-sm sm:p-7"
+          className="play-card p-6 sm:p-7"
         >
           <div className="mb-6">
             <h1
               id="auth-screen-title"
-              className="text-xl font-extrabold tracking-tight text-slate-900"
+              className="font-display text-2xl font-bold tracking-tight text-[#263B30]"
             >
               {title}
             </h1>
-            <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
+            <p className="mt-1 text-sm text-[#4D6357]">{subtitle}</p>
           </div>
 
           {children}
         </section>
 
-        {footer && <div className="text-center text-sm text-slate-600">{footer}</div>}
+        {footer && (
+          <div className="text-center text-sm text-[#4D6357]">{footer}</div>
+        )}
 
         {/* Data safety note */}
-        <div className="flex items-center justify-center gap-2 text-center text-xs text-slate-500">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-[#E3EBDF] bg-[#F6F0E7] px-4 py-3 text-center text-xs text-[#4D6357]">
+          <ShieldCheck
+            className="h-4 w-4 shrink-0 text-[#367E50]"
+            aria-hidden="true"
+          />
           <span>
-            Secured by Supabase Auth. Your device-local expenses remain safe and untouched.
+            Secured by Supabase Auth &amp; Row Level Security. Your data stays
+            private to your account.
           </span>
         </div>
       </div>

@@ -2,24 +2,46 @@ import { useMemo, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
-  Cloud,
   CloudUpload,
-  Loader2,
   Pencil,
   PieChart,
   PiggyBank,
   Plus,
   RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
+  X,
 } from 'lucide-react'
 import { CategoryIcon } from '../components/CategoryIcon'
-import { CATEGORIES, CATEGORY_META } from '../data/demoData'
-import { Category, Expense, FinancialSummary, Screen } from '../types'
-import { formatDate, formatINR } from '../utils/format'
+import { PipCharacter, PipExpression } from '../components/pip/PipCharacter'
+import {
+  PlayButton,
+  PlayCard,
+  PlayEmptyState,
+  PlayProgressBar,
+  PlaySkeleton,
+} from '../components/ui/PlayUI'
+import { CATEGORY_META } from '../data/demoData'
+import {
+  calculateMonthlyTotal,
+  calculateRemainingBudget,
+  calculateSavingsGoalProgress,
+} from '../engine/financialEngine'
+import { Expense, FinancialSummary, SavingsGoalItem, Screen } from '../types'
+import { generateSavingTips } from '../utils/calculations'
+import {
+  formatDate,
+  formatINR,
+  formatMonthLabel,
+  getCurrentMonthPrefix,
+} from '../utils/format'
 
 interface DashboardScreenProps {
+  displayName?: string
   summary: FinancialSummary
   expenses: Expense[]
+  savingsGoals: SavingsGoalItem[]
   hasSavedBudget: boolean
   isLoadingData: boolean
   dataError: string | null
@@ -34,9 +56,18 @@ interface DashboardScreenProps {
   onDismissImportBanner: () => void
 }
 
+const PIP_GREETING_LINES = [
+  'Small calm steps grow big savings.',
+  'Every rupee tracked brings peace of mind.',
+  'Checking in today? You are already winning.',
+  'Need help deciding on a purchase? Just ask Pip!',
+]
+
 export function DashboardScreen({
+  displayName,
   summary,
   expenses,
+  savingsGoals,
   hasSavedBudget,
   isLoadingData,
   dataError,
@@ -50,481 +81,519 @@ export function DashboardScreen({
   onOpenLocalImport,
   onDismissImportBanner,
 }: DashboardScreenProps) {
-  const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
+  const [pipNoteIdx, setPipNoteIdx] = useState(0)
 
-  const filteredExpenses = useMemo(
-    () =>
-      selectedCategory === 'All'
-        ? expenses
-        : expenses.filter((e) => e.category === selectedCategory),
-    [expenses, selectedCategory]
+  const currentMonth = getCurrentMonthPrefix()
+  const currentMonthLabel = formatMonthLabel(currentMonth)
+
+  const currentMonthExpenses = useMemo(
+    () => expenses.filter((e) => e.date.startsWith(currentMonth)),
+    [expenses, currentMonth]
   )
+  const monthSpent = useMemo(
+    () => calculateMonthlyTotal(currentMonthExpenses),
+    [currentMonthExpenses]
+  )
+  const budgetState = useMemo(
+    () => calculateRemainingBudget(hasSavedBudget ? summary.monthlyBudget : null, monthSpent),
+    [hasSavedBudget, summary.monthlyBudget, monthSpent]
+  )
+
+  const primaryGoal = savingsGoals[0] ?? null
+  const goalProgress = useMemo(
+    () =>
+      primaryGoal
+        ? calculateSavingsGoalProgress(
+            primaryGoal.targetAmount,
+            primaryGoal.savedAmount
+          )
+        : null,
+    [primaryGoal]
+  )
+
+  const recentExpenses = useMemo(() => expenses.slice(0, 5), [expenses])
+  const topTip = useMemo(() => {
+    const tips = generateSavingTips(summary, currentMonthExpenses)
+    return tips[0] ?? null
+  }, [summary, currentMonthExpenses])
+
+  const pipExpression: PipExpression = useMemo(() => {
+    if (goalProgress?.status === 'completed') return 'celebrating'
+    if (budgetState.status === 'exceeded') return 'encouraging'
+    if (budgetState.status === 'approaching') return 'thinking'
+    if (expenses.length === 0) return 'waving'
+    return 'happy'
+  }, [goalProgress, budgetState.status, expenses.length])
+
+  const heroMessage = useMemo(() => {
+    if (budgetState.status === 'exceeded') {
+      return `You're ${formatINR(budgetState.overBudgetBy)} over your ${currentMonthLabel} budget — let's adjust calmly together.`
+    }
+    if (budgetState.status === 'approaching') {
+      return `You've used ${budgetState.utilizationPercent}% of your ${currentMonthLabel} budget. Keeping essentials first!`
+    }
+    if (!hasSavedBudget) {
+      return 'Set a monthly budget so I can track your remaining monthly cushion cleanly.'
+    }
+    return PIP_GREETING_LINES[pipNoteIdx % PIP_GREETING_LINES.length]
+  }, [budgetState, currentMonthLabel, hasSavedBudget, pipNoteIdx])
 
   if (isLoadingData) {
     return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-[50vh] flex-col items-center justify-center rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-xs"
-      >
-        <Loader2
-          className="h-8 w-8 animate-spin text-teal-600"
-          aria-hidden="true"
-        />
-        <p className="mt-3 text-sm font-bold text-slate-900">
-          Loading your PocketWise account...
-        </p>
-        <p className="mt-1 text-xs text-slate-500">
-          Syncing your expenses, monthly budget, and savings goal from Supabase.
-        </p>
+      <div className="space-y-4">
+        <PlaySkeleton className="h-44 w-full" />
+        <div className="grid grid-cols-2 gap-3.5">
+          <PlaySkeleton className="h-32 w-full" />
+          <PlaySkeleton className="h-32 w-full" />
+        </div>
+        <PlaySkeleton className="h-28 w-full" />
+        <PlaySkeleton className="h-52 w-full" />
       </div>
     )
   }
 
-  const clampedBudgetPct = Math.min(100, Math.max(0, summary.budgetUsedPercent))
-
-  const budgetBarColor = summary.isOverBudget
-    ? 'bg-rose-500'
-    : summary.budgetUsedPercent >= 75
-      ? 'bg-amber-500'
-      : 'bg-teal-500'
-
-  const savingsCoveragePct =
-    summary.savingsGoal > 0
-      ? Math.min(
-          100,
-          Math.max(
-            0,
-            (Math.max(0, summary.remainingBalance) / summary.savingsGoal) * 100
-          )
-        )
-      : 100
-
   return (
-    <div className="space-y-6">
-      {/* Database Load Error Banner */}
+    <div className="space-y-5">
       {dataError && (
         <div
           role="alert"
-          className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-rose-900 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border-[1.5px] border-[#FFB8A9] bg-[#FFF0EE] px-4 py-3.5 text-sm text-[#BA1A1A]"
         >
-          <div className="flex items-start gap-2.5 text-xs sm:text-sm">
-            <AlertCircle
-              className="mt-0.5 h-4 w-4 shrink-0 text-rose-600"
-              aria-hidden="true"
-            />
-            <span className="font-medium">{dataError}</span>
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>{dataError}</span>
           </div>
-          <button
-            type="button"
+          <PlayButton
+            size="sm"
+            variant="secondary"
+            icon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={onRetryLoad}
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-rose-300 bg-white px-3.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 sm:self-center"
           >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Retry
-          </button>
+          </PlayButton>
         </div>
       )}
 
-      {/* Optional One-Time Local Data Import Prompt (Never Automatic) */}
-      {showImportBanner && importableLocalCount > 0 && (
-        <div
-          role="region"
-          aria-label="Optional local data import"
-          className="flex flex-col gap-3 rounded-2xl border border-teal-200 bg-teal-50/80 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div className="flex items-start gap-2.5">
-            <CloudUpload
-              className="mt-0.5 h-4 w-4 shrink-0 text-teal-700"
-              aria-hidden="true"
-            />
-            <div className="text-xs sm:text-sm">
-              <span className="mr-2 inline-flex items-center rounded-full bg-teal-700 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
-                Optional Import
-              </span>
-              <span className="text-slate-700">
-                Found <strong>{importableLocalCount}</strong> device-local{' '}
-                {importableLocalCount === 1 ? 'record' : 'records'} on this
-                browser. Review before copying to your cloud account.
-              </span>
+      {/* Preserved Optional One-Time Local Data Import Banner */}
+      {showImportBanner && (
+        <PlayCard tone="lavender" className="p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/80 text-[#1E1539]">
+                <CloudUpload className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="font-display text-sm font-bold text-[#1E1539]">
+                  {importableLocalCount} pre-cloud{' '}
+                  {importableLocalCount === 1 ? 'record' : 'records'} found on this
+                  device
+                </h2>
+                <p className="mt-0.5 text-xs leading-relaxed text-[#1E1539]/80">
+                  Your local backup is untouched. Review and explicitly confirm
+                  before copying records into your Supabase account.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <PlayButton
+                    size="sm"
+                    variant="primary"
+                    onClick={onOpenLocalImport}
+                  >
+                    Review &amp; Import
+                  </PlayButton>
+                  <button
+                    type="button"
+                    onClick={onDismissImportBanner}
+                    className="min-h-[38px] rounded-full bg-white/70 px-3.5 py-1.5 text-xs font-semibold text-[#1E1539] hover:bg-white"
+                  >
+                    Not now
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
-            <button
-              type="button"
-              onClick={onOpenLocalImport}
-              className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
-            >
-              Review &amp; Import
-            </button>
             <button
               type="button"
               onClick={onDismissImportBanner}
-              className="rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+              aria-label="Dismiss import banner"
+              className="rounded-full p-1 text-[#1E1539]/70 hover:bg-white/50"
             >
-              Not Now
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-        </div>
+        </PlayCard>
       )}
 
-      {/* Hero Navy-Teal Balance Card */}
-      <section
-        aria-label="Monthly budget overview"
-        className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-[#152c4e] to-teal-800 p-6 text-white shadow-lg sm:p-7"
-      >
-        <div
-          className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-[radial-gradient(circle,rgba(45,212,191,0.22)_0%,rgba(45,212,191,0)_70%)]"
-          aria-hidden="true"
-        />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-teal-200">
-              Remaining Balance
-            </p>
-            <p
-              className={`mt-1 text-4xl font-extrabold tracking-tight sm:text-5xl ${
-                summary.isOverBudget ? 'text-rose-300' : 'text-white'
-              }`}
-            >
-              {formatINR(summary.remainingBalance)}
-            </p>
-            <p className="mt-1.5 text-xs text-slate-200/90 sm:text-sm">
-              {summary.isOverBudget
-                ? `You are ${formatINR(Math.abs(summary.remainingBalance))} over your monthly budget.`
-                : `${summary.budgetUsedPercent.toFixed(0)}% of your ${formatINR(summary.monthlyBudget)} monthly budget used.`}
-            </p>
-            {!hasSavedBudget && (
-              <p className="mt-1 text-[11px] text-teal-200/90">
-                Showing starter budget ({formatINR(summary.monthlyBudget)}) — click Edit Budget to save yours.
+      {/* Pip Greeting & Companion Hero Card */}
+      <section aria-label="Welcome and companion status">
+        <PlayCard tone="mint" className="relative overflow-hidden p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/75 px-3 py-1 text-[11px] font-semibold text-[#07381E]">
+                {currentMonthLabel}
+              </span>
+              <h1 className="mt-2 font-display text-2xl font-bold leading-snug text-[#07381E] sm:text-3xl">
+                Hey{displayName ? `, ${displayName}` : ''}!
+              </h1>
+              <p className="mt-1 text-sm leading-relaxed text-[#07381E]/85">
+                {heroMessage}
               </p>
-            )}
+            </div>
+            <div className="shrink-0">
+              <PipCharacter
+                expression={pipExpression}
+                size="md"
+                interactive
+                animateFloat
+                onTap={() => setPipNoteIdx((prev) => prev + 1)}
+                ariaLabel="Tap Pip for an encouraging message"
+              />
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="mt-4 flex flex-wrap gap-2.5">
+            <PlayButton
+              variant="primary"
+              size="md"
+              icon={<Plus className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />}
+              onClick={() => onNavigate('add-expense')}
+            >
+              Add Expense
+            </PlayButton>
             <button
               type="button"
-              onClick={() => onNavigate('add-expense')}
-              className="inline-flex items-center gap-2 rounded-xl bg-teal-400 px-5 py-3 text-sm font-bold text-slate-950 shadow-md transition hover:bg-teal-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              onClick={() => onNavigate('ask-pip')}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border-[1.5px] border-[#C5B3FF] bg-[#DCD0FF] px-5 py-2.5 font-display text-sm font-semibold text-[#1E1539] shadow-[0_3px_0_#BBA6FA] transition-transform active:translate-y-[2px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50]"
             >
-              <Plus className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
-              Add Expense
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              Ask Pip
             </button>
+          </div>
+        </PlayCard>
+      </section>
+
+      {/* Bento Financial Summary Grid */}
+      <section
+        aria-label="Monthly budget and spending summary"
+        className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"
+      >
+        {/* Remaining Monthly Budget */}
+        <PlayCard tone="white" className="flex flex-col justify-between p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#4D6357]">
+                Remaining Monthly Budget
+              </p>
+              {hasSavedBudget ? (
+                <p
+                  className={`mt-1 font-display text-3xl font-bold tabular-nums ${
+                    budgetState.status === 'exceeded'
+                      ? 'text-[#BA1A1A]'
+                      : 'text-[#263B30]'
+                  }`}
+                >
+                  {formatINR(budgetState.remaining)}
+                </p>
+              ) : (
+                <p className="mt-1 font-display text-xl font-bold text-[#4D6357]">
+                  No budget set yet
+                </p>
+              )}
+            </div>
             <button
               type="button"
               onClick={onOpenBudgetEdit}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/12 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
+              aria-label="Edit monthly budget"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EEF2EB] text-[#263B30] hover:bg-[#B9EBC5]"
             >
-              <Pencil className="h-4 w-4" aria-hidden="true" />
-              Edit Budget
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-        </div>
 
-        {/* 3 Key Metrics Row */}
-        <div className="relative mt-6 grid grid-cols-3 gap-2.5 border-t border-white/15 pt-5 sm:gap-4">
-          <div className="rounded-2xl bg-white/12 p-3">
-            <p className="text-[11px] font-medium text-slate-200">
-              Monthly Budget
-            </p>
-            <p className="mt-0.5 text-base font-bold text-white sm:text-lg">
-              {formatINR(summary.monthlyBudget)}
-            </p>
+          <div className="mt-4 space-y-2">
+            {hasSavedBudget ? (
+              <>
+                <PlayProgressBar
+                  percent={budgetState.utilizationPercent}
+                  tone={
+                    budgetState.status === 'exceeded'
+                      ? 'danger'
+                      : budgetState.status === 'approaching'
+                        ? 'warning'
+                        : 'primary'
+                  }
+                  label="Monthly budget utilization"
+                />
+                <div className="flex items-center justify-between text-xs text-[#4D6357]">
+                  <span className="tabular-nums">
+                    Budget: {formatINR(budgetState.monthlyBudget)}
+                  </span>
+                  <span className="font-semibold tabular-nums">
+                    {budgetState.utilizationPercent.toFixed(0)}% used
+                  </span>
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenBudgetEdit}
+                className="text-xs font-semibold text-[#367E50] hover:underline"
+              >
+                Set your {currentMonthLabel} budget →
+              </button>
+            )}
           </div>
-          <div className="rounded-2xl bg-white/12 p-3">
-            <p className="text-[11px] font-medium text-slate-200">
-              Total Spent
-            </p>
-            <p className="mt-0.5 text-base font-bold text-white sm:text-lg">
-              {formatINR(summary.totalSpent)}
-            </p>
-          </div>
-          <div className="rounded-2xl bg-white/12 p-3">
-            <p className="text-[11px] font-medium text-slate-200">
-              Savings Goal
-            </p>
-            <p className="mt-0.5 text-base font-bold text-teal-300 sm:text-lg">
-              {formatINR(summary.savingsGoal)}
-            </p>
-          </div>
-        </div>
-      </section>
+        </PlayCard>
 
-      {/* Progress Bars Grid */}
-      <section
-        aria-label="Budget and savings progress"
-        className="grid gap-4 sm:grid-cols-2"
-      >
-        {/* Budget Used Progress */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-slate-900">
-              Monthly Budget Used
-            </h2>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                summary.isOverBudget
-                  ? 'bg-rose-100 text-rose-700'
-                  : summary.budgetUsedPercent >= 75
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-teal-50 text-teal-800'
-              }`}
-            >
-              {summary.budgetUsedPercent.toFixed(1)}%
-            </span>
-          </div>
-
-          <div
-            className="mt-3 h-3 w-full overflow-hidden rounded-full bg-slate-100"
-            role="progressbar"
-            aria-label="Monthly budget used percentage"
-            aria-valuenow={Math.round(clampedBudgetPct)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${budgetBarColor}`}
-              style={{ width: `${clampedBudgetPct}%` }}
-            />
-          </div>
-
-          <div className="mt-2.5 flex items-center justify-between text-xs text-slate-600">
-            <span>Spent: {formatINR(summary.totalSpent)}</span>
-            <span>Budget: {formatINR(summary.monthlyBudget)}</span>
-          </div>
-        </div>
-
-        {/* Savings Goal Progress */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <PiggyBank className="h-4 w-4 text-teal-600" aria-hidden="true" />
-              <h2 className="text-sm font-bold text-slate-900">
-                Savings Goal Status
-              </h2>
+        {/* Spent This Month */}
+        <PlayCard tone="cream" className="flex flex-col justify-between p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#4D6357]">
+                Spent in {currentMonthLabel}
+              </p>
+              <p className="mt-1 font-display text-3xl font-bold tabular-nums text-[#263B30]">
+                {formatINR(monthSpent)}
+              </p>
             </div>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                summary.isSavingsGoalAtRisk
-                  ? 'bg-amber-100 text-amber-800'
-                  : 'bg-teal-50 text-teal-800'
-              }`}
-            >
-              {summary.isSavingsGoalAtRisk ? 'At Risk' : 'On Track'}
+            <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold tabular-nums text-[#263B30] border border-[#E3EBDF]">
+              {currentMonthExpenses.length}{' '}
+              {currentMonthExpenses.length === 1 ? 'entry' : 'entries'}
             </span>
           </div>
 
-          <div
-            className="mt-3 h-3 w-full overflow-hidden rounded-full bg-slate-100"
-            role="progressbar"
-            aria-label="Savings goal coverage"
-            aria-valuenow={Math.round(savingsCoveragePct)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${
-                summary.isSavingsGoalAtRisk ? 'bg-amber-500' : 'bg-slate-900'
-              }`}
-              style={{ width: `${savingsCoveragePct}%` }}
-            />
+          <div className="mt-4 flex items-center justify-between border-t border-[#E7E2D9] pt-3">
+            <span className="text-xs text-[#4D6357]">
+              Personal tracked total
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate('activity')}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#367E50] hover:underline"
+            >
+              View Activity
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
-
-          <p className="mt-2.5 text-xs text-slate-600">
-            {summary.savingsGoal === 0
-              ? 'No savings goal set. Click Edit Budget to add one.'
-              : summary.isSavingsGoalAtRisk
-                ? `Remaining balance is ${formatINR(summary.savingsGoal - Math.max(0, summary.remainingBalance))} short of your ${formatINR(summary.savingsGoal)} goal.`
-                : `Goal of ${formatINR(summary.savingsGoal)} is protected. Safe to spend: ${formatINR(summary.spendableBeforeGoal)}.`}
-          </p>
-        </div>
+        </PlayCard>
       </section>
 
-      {/* Quick Link to Spending Insights */}
-      <section aria-label="Spending insights shortcut">
+      {/* Quick Destinations: Budgets, Savings Goals, Analytics */}
+      <section aria-label="Financial tools" className="grid grid-cols-3 gap-2.5">
+        <button
+          type="button"
+          onClick={() => onNavigate('budgets')}
+          className="flex min-h-[82px] flex-col items-start justify-between rounded-3xl border-[1.5px] border-[#F2C36B] bg-[#FFD98E]/75 p-3.5 text-left transition-transform active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50]"
+        >
+          <SlidersHorizontal
+            className="h-5 w-5 text-[#402D00]"
+            aria-hidden="true"
+          />
+          <div className="mt-2">
+            <span className="block font-display text-sm font-bold text-[#402D00]">
+              Budgets
+            </span>
+            <span className="block text-[11px] text-[#402D00]/80">
+              Monthly plan
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('savings-goals')}
+          className="flex min-h-[82px] flex-col items-start justify-between rounded-3xl border-[1.5px] border-[#8EB2DE] bg-[#A8C6EA]/70 p-3.5 text-left transition-transform active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50]"
+        >
+          <PiggyBank className="h-5 w-5 text-[#11324F]" aria-hidden="true" />
+          <div className="mt-2">
+            <span className="block font-display text-sm font-bold text-[#11324F]">
+              Goals
+            </span>
+            <span className="block text-[11px] text-[#11324F]/80">
+              {savingsGoals.length}{' '}
+              {savingsGoals.length === 1 ? 'target' : 'targets'}
+            </span>
+          </div>
+        </button>
+
         <button
           type="button"
           onClick={() => onNavigate('insights')}
-          className="group flex w-full items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-teal-300 hover:bg-teal-50/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+          className="flex min-h-[82px] flex-col items-start justify-between rounded-3xl border-[1.5px] border-[#C5B3FF] bg-[#DCD0FF]/80 p-3.5 text-left transition-transform active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50]"
         >
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-teal-300">
-              <PieChart className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-sm font-bold text-slate-900">
-                View Spending Insights &amp; Saving Tips
-              </p>
-              <p className="text-xs text-slate-600">
-                See category breakdown charts and math-based tips from your real expenses.
-              </p>
-            </div>
+          <PieChart className="h-5 w-5 text-[#1E1539]" aria-hidden="true" />
+          <div className="mt-2">
+            <span className="block font-display text-sm font-bold text-[#1E1539]">
+              Analytics
+            </span>
+            <span className="block text-[11px] text-[#1E1539]/80">
+              Charts &amp; pace
+            </span>
           </div>
-          <ArrowRight
-            className="h-5 w-5 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-teal-700"
-            aria-hidden="true"
-          />
         </button>
       </section>
 
-      {/* Expense History Section */}
-      <section
-        aria-labelledby="expense-history-heading"
-        className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6"
-      >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2
-              id="expense-history-heading"
-              className="text-base font-bold text-slate-900"
+      {/* Primary Savings Goal Card */}
+      <section aria-label="Savings goal progress">
+        <PlayCard tone="white" className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#A8C6EA]/60 text-[#11324F]">
+                <PiggyBank className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="font-display text-base font-bold text-[#263B30]">
+                  {primaryGoal ? primaryGoal.title : 'Savings Goals'}
+                </h2>
+                <p className="text-xs text-[#4D6357]">
+                  {primaryGoal && goalProgress
+                    ? goalProgress.status === 'completed'
+                      ? 'Goal reached! Pip is proud of you.'
+                      : `${formatINR(goalProgress.remainingAmount)} left to reach target`
+                    : 'Track personal savings targets without moving real funds'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('savings-goals')}
+              className="rounded-full bg-[#EEF2EB] px-3.5 py-1.5 text-xs font-semibold text-[#263B30] hover:bg-[#B9EBC5]"
             >
-              Expense History
-            </h2>
-            <p className="text-xs text-slate-500">
-              {expenses.length} {expenses.length === 1 ? 'entry' : 'entries'}{' '}
-              synced to your account
-            </p>
+              {primaryGoal ? 'Manage' : 'Create'}
+            </button>
           </div>
 
-          {/* Category Filter Pills */}
-          <div
-            className="flex flex-wrap items-center gap-1.5"
-            role="group"
-            aria-label="Filter expenses by category"
-          >
-            {(['All', ...CATEGORIES] as const).map((cat) => {
-              const active = selectedCategory === cat
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
-                    active
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {cat}
-                </button>
-              )
-            })}
+          {primaryGoal && goalProgress && (
+            <div className="mt-4 space-y-2">
+              <PlayProgressBar
+                percent={goalProgress.percentComplete}
+                tone={goalProgress.status === 'completed' ? 'primary' : 'lavender'}
+                label="Primary savings goal progress"
+              />
+              <div className="flex items-center justify-between text-xs text-[#4D6357]">
+                <span className="tabular-nums">
+                  Tracked: <strong className="text-[#263B30]">{formatINR(goalProgress.savedAmount)}</strong>
+                </span>
+                <span className="tabular-nums">
+                  Target: <strong className="text-[#263B30]">{formatINR(goalProgress.targetAmount)}</strong> ({goalProgress.percentComplete.toFixed(0)}%)
+                </span>
+              </div>
+            </div>
+          )}
+        </PlayCard>
+      </section>
+
+      {/* Contextual Real-Data Insight */}
+      {topTip && currentMonthExpenses.length > 0 && (
+        <PlayCard tone="cream" className="p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <span className="inline-block rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#367E50] border border-[#D0E8D8]">
+                {topTip.metricLabel}
+              </span>
+              <h3 className="mt-1.5 font-display text-sm font-bold text-[#263B30]">
+                {topTip.title}
+              </h3>
+              <p className="mt-0.5 text-xs leading-relaxed text-[#4D6357]">
+                {topTip.description}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('insights')}
+              className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#263B30] border border-[#D0E8D8] hover:bg-[#EEF2EB]"
+            >
+              Charts
+            </button>
           </div>
+        </PlayCard>
+      )}
+
+      {/* Recent Transactions */}
+      <section aria-labelledby="recent-transactions-heading">
+        <div className="mb-3 flex items-center justify-between">
+          <h2
+            id="recent-transactions-heading"
+            className="font-display text-lg font-bold text-[#263B30]"
+          >
+            Recent Activity
+          </h2>
+          {expenses.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('activity')}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#367E50] hover:underline"
+            >
+              See all ({expenses.length})
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
-        {filteredExpenses.length === 0 ? (
-          <div className="mt-6 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-8 text-center">
-            <p className="text-sm font-semibold text-slate-700">
-              {expenses.length === 0
-                ? 'No expenses logged in your account yet.'
-                : `No expenses in ${selectedCategory}.`}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {expenses.length === 0
-                ? 'Add your first canteen, travel, or UPI spend to start tracking across devices.'
-                : 'Switch the filter above or add a new expense.'}
-            </p>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-              <button
-                type="button"
+        {recentExpenses.length === 0 ? (
+          <PlayEmptyState
+            expression="curious"
+            title="No expenses recorded yet"
+            description="Log your first canteen meal, metro ride, or stationery purchase to see your live spending overview."
+            action={
+              <PlayButton
+                icon={<Plus className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />}
                 onClick={() => onNavigate('add-expense')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Add Expense
-              </button>
-              {expenses.length === 0 && importableLocalCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onOpenLocalImport}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-white px-4 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
-                >
-                  <CloudUpload className="h-3.5 w-3.5" aria-hidden="true" />
-                  Import Local Data ({importableLocalCount})
-                </button>
-              )}
-            </div>
-          </div>
+                Add First Expense
+              </PlayButton>
+            }
+          />
         ) : (
-          <ul className="mt-4 divide-y divide-slate-100" aria-label="Expenses list">
-            {filteredExpenses.map((expense) => {
-              const meta = CATEGORY_META[expense.category]
+          <PlayCard tone="white" className="divide-y divide-[#EEF2EB] p-2">
+            {recentExpenses.map((exp) => {
+              const meta = CATEGORY_META[exp.category]
               return (
-                <li
-                  key={expense.id}
-                  className="flex items-center justify-between gap-3 py-3.5 first:pt-2 last:pb-1"
+                <div
+                  key={exp.id}
+                  className="flex items-center justify-between gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-[#FFF9F0]"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${meta.bgSoft} ${meta.text} ${meta.border}`}
+                    <span
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${meta.bgSoft} ${meta.text} ${meta.border}`}
                     >
-                      <CategoryIcon category={expense.category} className="h-4 w-4" />
-                    </div>
+                      <CategoryIcon category={exp.category} className="h-5 w-5" />
+                    </span>
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-semibold text-slate-900">
-                          {expense.category}
-                        </span>
-                        {expense.legacyImportId && (
-                          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                            Imported
-                          </span>
-                        )}
-                      </div>
-                      <p className="truncate text-xs text-slate-600">
-                        {expense.note || 'No note added'}
+                      <p className="truncate font-display text-sm font-semibold text-[#263B30]">
+                        {exp.note || exp.category}
                       </p>
-                      <p className="text-[11px] text-slate-400">
-                        {formatDate(expense.date)}
+                      <p className="text-xs text-[#4D6357]">
+                        {exp.category} · {formatDate(exp.date)}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-                    <span className="mr-1 text-sm font-bold text-slate-900 sm:text-base">
-                      {formatINR(expense.amount)}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="font-display text-base font-bold tabular-nums text-[#263B30]">
+                      {formatINR(exp.amount)}
                     </span>
                     <button
                       type="button"
-                      onClick={() => onRequestEdit(expense)}
-                      aria-label={`Edit ${expense.category} expense of ${formatINR(expense.amount)}`}
-                      className="rounded-lg p-2 text-slate-400 transition hover:bg-teal-50 hover:text-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                      onClick={() => onRequestEdit(exp)}
+                      aria-label={`Edit ${exp.category} expense of ${formatINR(exp.amount)}`}
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-[#4D6357] hover:bg-[#EEF2EB] hover:text-[#263B30]"
                     >
                       <Pencil className="h-4 w-4" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => onRequestDelete(expense)}
-                      aria-label={`Delete ${expense.category} expense of ${formatINR(expense.amount)}`}
-                      className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                      onClick={() => onRequestDelete(exp)}
+                      aria-label={`Delete ${exp.category} expense of ${formatINR(exp.amount)}`}
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-[#4D6357] hover:bg-[#FFF0EE] hover:text-[#BA1A1A]"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
-                </li>
+                </div>
               )
             })}
-          </ul>
+          </PlayCard>
         )}
       </section>
-
-      {/* Cloud Storage & Privacy Notice */}
-      <footer className="rounded-2xl border border-slate-200 bg-slate-100/80 px-4 py-3.5 text-xs text-slate-600">
-        <div className="flex items-start gap-2.5">
-          <Cloud
-            className="mt-0.5 h-4 w-4 shrink-0 text-teal-700"
-            aria-hidden="true"
-          />
-          <p className="leading-relaxed">
-            <strong className="font-semibold text-slate-800">
-              Private Supabase Cloud Sync:
-            </strong>{' '}
-            Your expenses, monthly budget, and savings goal are stored securely
-            in your Supabase account with Row Level Security so only you can
-            access them. Any earlier browser-local backup stays safely untouched.
-          </p>
-        </div>
-      </footer>
     </div>
   )
 }

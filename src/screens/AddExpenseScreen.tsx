@@ -1,17 +1,14 @@
 import { FormEvent, useRef, useState } from 'react'
-import {
-  AlertCircle,
-  ArrowLeft,
-  CheckCircle2,
-  IndianRupee,
-  Loader2,
-} from 'lucide-react'
+import { ArrowLeft, Calendar, Check, Delete, FileText, Loader2 } from 'lucide-react'
 import { CategoryIcon } from '../components/CategoryIcon'
+import { PipCharacter } from '../components/pip/PipCharacter'
 import { CATEGORIES, CATEGORY_META } from '../data/demoData'
+import { validateMonetaryAmount } from '../engine/financialEngine'
 import { Category } from '../types'
-import { getTodayISO } from '../utils/format'
+import { formatINR, getTodayISO } from '../utils/format'
 
 interface AddExpenseScreenProps {
+  recentCategory?: Category
   onSaveExpense: (data: {
     amount: number
     category: Category
@@ -21,318 +18,328 @@ interface AddExpenseScreenProps {
   onCancel: () => void
 }
 
-const QUICK_AMOUNTS = [50, 100, 250, 500]
+const QUICK_ADD_PRESETS = [50, 100, 250, 500]
+const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'BACK']
 
 export function AddExpenseScreen({
+  recentCategory = 'Food',
   onSaveExpense,
   onCancel,
 }: AddExpenseScreenProps) {
-  const [amountInput, setAmountInput] = useState('')
-  const [category, setCategory] = useState<Category | ''>('')
+  const [amountStr, setAmountStr] = useState('')
+  const [category, setCategory] = useState<Category>(recentCategory)
   const [note, setNote] = useState('')
-  const [date, setDate] = useState(getTodayISO())
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [date, setDate] = useState<string>(() => getTodayISO())
+  const [error, setError] = useState<string | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
   const submittingRef = useRef(false)
-  const [errors, setErrors] = useState<{
-    amount?: string
-    category?: string
-    date?: string
-  }>({})
 
-  const handleQuickAdd = (value: number) => {
-    const current = Number(amountInput)
-    const next = !Number.isNaN(current) && current > 0 ? current + value : value
-    setAmountInput(String(next))
-    setErrors((prev) => ({ ...prev, amount: undefined }))
-    setSubmitError(null)
+  const parsedPreview = Number(amountStr)
+  const hasAmount = amountStr.length > 0 && Number.isFinite(parsedPreview) && parsedPreview > 0
+
+  const handleKeyPress = (key: string) => {
+    setError(null)
+    if (key === 'BACK') {
+      setAmountStr((prev) => prev.slice(0, -1))
+      return
+    }
+    setAmountStr((prev) => {
+      if (key === '.') {
+        if (prev.includes('.')) return prev
+        return prev === '' ? '0.' : `${prev}.`
+      }
+      // Enforce max 2 decimal places
+      const dotIdx = prev.indexOf('.')
+      if (dotIdx !== -1 && prev.length - dotIdx > 2) {
+        return prev
+      }
+      // Cap total digits to prevent overflow above ₹10,00,000
+      if (dotIdx === -1 && prev.length >= 7) {
+        return prev
+      }
+      if (prev === '0') {
+        return key
+      }
+      return `${prev}${key}`
+    })
+  }
+
+  const handlePresetAdd = (delta: number) => {
+    setError(null)
+    const current = Number(amountStr)
+    const base = Number.isFinite(current) && current > 0 ? current : 0
+    const next = Math.min(1_000_000, Math.round((base + delta) * 100) / 100)
+    setAmountStr(String(next))
   }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (submittingRef.current || isSubmitting) return
+    if (submittingRef.current || isSaving) return
 
-    setSubmitError(null)
-    const nextErrors: { amount?: string; category?: string; date?: string } = {}
-    const parsedAmount = Number(amountInput)
-
-    if (!amountInput.trim() || Number.isNaN(parsedAmount) || parsedAmount <= 0) {
-      nextErrors.amount = 'Please enter a positive amount greater than ₹0.'
-    } else if (parsedAmount > 1000000) {
-      nextErrors.amount = 'Amount seems too large. Please double-check.'
+    const check = validateMonetaryAmount(amountStr, {
+      allowZero: false,
+      max: 1_000_000,
+      fieldLabel: 'Expense amount',
+    })
+    if (!check.valid || check.amount === null) {
+      setError(check.error ?? 'Please enter a valid positive amount.')
+      return
     }
-
-    if (!category) {
-      nextErrors.category = 'Please choose a spending category.'
-    }
-
     if (!date) {
-      nextErrors.date = 'Please select a date.'
-    }
-
-    if (Object.keys(nextErrors).length > 0) {
-      setErrors(nextErrors)
+      setError('Please select a valid date.')
       return
     }
 
+    setError(null)
     submittingRef.current = true
-    setIsSubmitting(true)
-
+    setIsSaving(true)
     try {
       await onSaveExpense({
-        amount: Math.round(parsedAmount * 100) / 100,
-        category: category as Category,
-        note: note.trim(),
+        amount: check.amount,
+        category,
+        note: note.trim().slice(0, 80),
         date,
       })
     } catch (err) {
-      submittingRef.current = false
-      setIsSubmitting(false)
-      setSubmitError(
+      setError(
         err instanceof Error
           ? err.message
-          : 'Could not save expense right now. Please try again.'
+          : 'Could not save expense to Supabase. Please try again.'
       )
+      submittingRef.current = false
+      setIsSaving(false)
     }
   }
 
   return (
-    <div className="mx-auto max-w-xl space-y-5">
-      {/* Top Back Navigation */}
-      <div className="flex items-center justify-between">
+    <div className="mx-auto max-w-lg space-y-5">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onCancel}
-          disabled={isSubmitting}
-          className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-semibold text-[#263B30] border border-[#E3EBDF] hover:bg-[#EEF2EB]"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Back to Dashboard
+          Back
         </button>
+        <h1 className="font-display text-xl font-bold text-[#263B30]">
+          Quick Expense
+        </h1>
+        <span className="w-16" aria-hidden="true" />
       </div>
 
-      {/* Main Form Card */}
-      <section
-        aria-labelledby="add-expense-heading"
-        className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs sm:p-7"
-      >
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 to-teal-700 text-white shadow-xs">
-            <IndianRupee className="h-5 w-5" aria-hidden="true" />
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {/* Vibrant Mint Amount Card with Peeking Pip */}
+        <div className="play-card-mint relative overflow-hidden p-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <label
+                htmlFor="expense-amount-direct"
+                className="text-xs font-semibold uppercase tracking-wide text-[#07381E]/80"
+              >
+                How much did you spend?
+              </label>
+              <div className="mt-1 flex items-baseline gap-1.5">
+                <span className="font-display text-3xl font-bold text-[#07381E]">
+                  ₹
+                </span>
+                <input
+                  id="expense-amount-direct"
+                  type="text"
+                  inputMode="decimal"
+                  value={amountStr}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/[^0-9.]/g, '')
+                    const parts = raw.split('.')
+                    if (parts.length > 2) return
+                    if (parts[1] && parts[1].length > 2) return
+                    if (parts[0].length > 7) return
+                    setError(null)
+                    setAmountStr(raw)
+                  }}
+                  placeholder="0"
+                  aria-label="Expense amount in rupees"
+                  className="w-full min-w-0 bg-transparent font-display text-4xl font-bold tabular-nums text-[#07381E] placeholder:text-[#07381E]/35 focus:outline-none"
+                />
+              </div>
+              {hasAmount && (
+                <p className="mt-1 text-xs font-medium text-[#07381E]/80 tabular-nums">
+                  Recording {formatINR(parsedPreview)} in {category}
+                </p>
+              )}
+            </div>
+            <div className="shrink-0">
+              <PipCharacter
+                expression={isSaving ? 'celebrating' : hasAmount ? 'happy' : 'curious'}
+                size="sm"
+              />
+            </div>
           </div>
-          <div>
-            <h1
-              id="add-expense-heading"
-              className="text-xl font-extrabold text-slate-900"
-            >
-              Add New Expense
-            </h1>
-            <p className="text-xs text-slate-500">
-              Log a cash or UPI purchase securely to your PocketWise account.
-            </p>
+
+          {/* Quick Add Chips */}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {QUICK_ADD_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => handlePresetAdd(preset)}
+                className="min-h-[34px] rounded-full bg-white/80 px-3 py-1 font-display text-xs font-semibold tabular-nums text-[#07381E] hover:bg-white"
+              >
+                +₹{preset}
+              </button>
+            ))}
+            {amountStr && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAmountStr('')
+                  setError(null)
+                }}
+                className="min-h-[34px] rounded-full bg-[#07381E]/10 px-3 py-1 text-xs font-semibold text-[#07381E] hover:bg-[#07381E]/15"
+              >
+                Clear
+              </button>
+            )}
           </div>
         </div>
 
-        {submitError && (
-          <div
-            role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs font-semibold text-rose-800"
-          >
-            <AlertCircle
-              className="mt-0.5 h-4 w-4 shrink-0 text-rose-600"
-              aria-hidden="true"
-            />
-            <span>{submitError}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
-          {/* Amount Field */}
-          <div>
-            <label
-              htmlFor="expense-amount"
-              className="block text-sm font-semibold text-slate-800"
-            >
-              Amount (INR) <span className="text-rose-600">*</span>
-            </label>
-            <div className="relative mt-1.5">
-              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-xl font-bold text-slate-500">
-                ₹
-              </span>
-              <input
-                id="expense-amount"
-                type="number"
-                min="1"
-                step="any"
-                inputMode="decimal"
-                value={amountInput}
-                onChange={(e) => {
-                  setAmountInput(e.target.value)
-                  setErrors((prev) => ({ ...prev, amount: undefined }))
-                  setSubmitError(null)
-                }}
-                placeholder="0"
-                aria-invalid={Boolean(errors.amount)}
-                aria-describedby={errors.amount ? 'amount-error' : undefined}
-                className={`w-full rounded-2xl border bg-slate-50/50 py-3.5 pl-10 pr-4 text-2xl font-extrabold text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 ${
-                  errors.amount
-                    ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
-                    : 'border-slate-300 focus:border-teal-600 focus:ring-teal-500/20'
-                }`}
-                required
-              />
-            </div>
-
-            {/* Quick-add student chips */}
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-slate-500">
-                Quick add:
-              </span>
-              {QUICK_AMOUNTS.map((val) => (
+        {/* One-Tap Category Pills (Strictly aligned with Supabase CHECK constraint) */}
+        <fieldset className="play-card p-4">
+          <legend className="px-1 font-display text-sm font-semibold text-[#263B30]">
+            Category
+          </legend>
+          <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+            {CATEGORIES.map((cat) => {
+              const selected = category === cat
+              const meta = CATEGORY_META[cat]
+              return (
                 <button
-                  key={val}
+                  key={cat}
                   type="button"
-                  onClick={() => handleQuickAdd(val)}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                  onClick={() => setCategory(cat)}
+                  aria-pressed={selected}
+                  className={`flex min-h-[54px] items-center gap-2.5 rounded-2xl border-[1.5px] px-3 py-2.5 text-left transition-all ${
+                    selected
+                      ? 'border-[#367E50] bg-[#B9EBC5]/75 text-[#07381E] shadow-[0_3px_0_#367E50]'
+                      : 'border-[#E3EBDF] bg-[#FFF9F0] text-[#263B30] hover:bg-[#F6F0E7]'
+                  }`}
                 >
-                  +₹{val}
-                </button>
-              ))}
-            </div>
-
-            {errors.amount && (
-              <p
-                id="amount-error"
-                role="alert"
-                className="mt-2 text-xs font-semibold text-rose-600"
-              >
-                {errors.amount}
-              </p>
-            )}
-          </div>
-
-          {/* Category Selector */}
-          <fieldset>
-            <legend className="block text-sm font-semibold text-slate-800">
-              Category <span className="text-rose-600">*</span>
-            </legend>
-            <div className="mt-2 grid grid-cols-2 gap-2.5">
-              {CATEGORIES.map((cat) => {
-                const selected = category === cat
-                const meta = CATEGORY_META[cat]
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => {
-                      setCategory(cat)
-                      setErrors((prev) => ({ ...prev, category: undefined }))
-                      setSubmitError(null)
-                    }}
-                    aria-pressed={selected}
-                    className={`flex items-start gap-3 rounded-2xl border p-3.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
-                      selected
-                        ? 'border-teal-600 bg-teal-50/70 ring-2 ring-teal-500/20'
-                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                    }`}
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${meta.bgSoft} ${meta.text} ${meta.border}`}
                   >
-                    <div
-                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${meta.bgSoft} ${meta.text} ${meta.border}`}
-                    >
-                      <CategoryIcon category={cat} className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="block text-sm font-bold text-slate-900">
-                        {cat}
-                      </span>
-                      <span className="block truncate text-[11px] text-slate-500">
-                        {meta.examples}
-                      </span>
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
-            {errors.category && (
-              <p
-                role="alert"
-                className="mt-2 text-xs font-semibold text-rose-600"
-              >
-                {errors.category}
-              </p>
-            )}
-          </fieldset>
-
-          {/* Date Field */}
-          <div>
-            <label
-              htmlFor="expense-date"
-              className="block text-sm font-semibold text-slate-800"
-            >
-              Date <span className="text-rose-600">*</span>
-            </label>
-            <input
-              id="expense-date"
-              type="date"
-              value={date}
-              onChange={(e) => {
-                setDate(e.target.value)
-                setErrors((prev) => ({ ...prev, date: undefined }))
-              }}
-              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-              required
-            />
-            {errors.date && (
-              <p role="alert" className="mt-1.5 text-xs font-semibold text-rose-600">
-                {errors.date}
-              </p>
-            )}
+                    <CategoryIcon category={cat} className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block font-display text-sm font-bold leading-tight">
+                      {cat}
+                    </span>
+                    <span className="block truncate text-[11px] opacity-75">
+                      {meta.examples}
+                    </span>
+                  </div>
+                </button>
+              )
+            })}
           </div>
+        </fieldset>
 
-          {/* Optional Note */}
+        {/* Note & Date Row */}
+        <div className="play-card grid grid-cols-1 gap-3.5 p-4 sm:grid-cols-2">
           <div>
             <label
-              htmlFor="expense-note"
-              className="block text-sm font-semibold text-slate-800"
+              htmlFor="expense-note-input"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[#4D6357]"
             >
-              Note <span className="font-normal text-slate-400">(optional)</span>
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              Note (optional)
             </label>
             <input
-              id="expense-note"
+              id="expense-note-input"
               type="text"
               maxLength={80}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="e.g., Canteen dosa, auto to coaching, notebook"
-              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+              placeholder="e.g., Cold coffee, metro recharge"
+              className="mt-1.5 w-full rounded-2xl border-[1.5px] border-[#D0E8D8] bg-[#FFF9F0] px-3.5 py-2.5 text-sm text-[#263B30] placeholder:text-[#7F9688] focus:border-[#367E50] focus:bg-white focus:outline-none"
             />
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={isSubmitting}
-              className="w-full rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 sm:w-auto"
+          <div>
+            <label
+              htmlFor="expense-date-input"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[#4D6357]"
             >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 sm:w-auto"
-            >
-              {isSubmitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              )}
-              {isSubmitting ? 'Saving...' : 'Save Expense'}
-            </button>
+              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+              Date
+            </label>
+            <input
+              id="expense-date-input"
+              type="date"
+              value={date}
+              onChange={(e) => {
+                setDate(e.target.value)
+                setError(null)
+              }}
+              className="mt-1.5 w-full rounded-2xl border-[1.5px] border-[#D0E8D8] bg-[#FFF9F0] px-3.5 py-2.5 text-sm font-medium text-[#263B30] focus:border-[#367E50] focus:bg-white focus:outline-none"
+              required
+            />
           </div>
-        </form>
-      </section>
+        </div>
+
+        {/* Touch-Friendly Numeric Keypad */}
+        <div
+          className="grid grid-cols-3 gap-2.5"
+          role="group"
+          aria-label="Numeric keypad"
+        >
+          {KEYPAD_KEYS.map((key) => {
+            const isBack = key === 'BACK'
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => handleKeyPress(key)}
+                aria-label={isBack ? 'Backspace' : key === '.' ? 'Decimal point' : `Digit ${key}`}
+                className="play-keypad-key flex min-h-[52px] items-center justify-center rounded-2xl font-display text-xl font-bold text-[#263B30] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50]"
+              >
+                {isBack ? (
+                  <Delete className="h-5 w-5 text-[#4D6357]" aria-hidden="true" />
+                ) : (
+                  key
+                )}
+              </button>
+            )
+          })}
+        </div>
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded-2xl border border-[#FFB8A9] bg-[#FFF0EE] px-4 py-3 text-sm font-semibold text-[#BA1A1A]"
+          >
+            {error}
+          </p>
+        )}
+
+        {/* Primary Tactile Save CTA */}
+        <button
+          type="submit"
+          disabled={isSaving}
+          className="play-btn-primary flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full px-6 py-3.5 font-display text-base font-bold disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50]"
+        >
+          {isSaving ? (
+            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Check className="h-5 w-5 stroke-[2.75]" aria-hidden="true" />
+          )}
+          {isSaving
+            ? 'Saving to Supabase...'
+            : hasAmount
+              ? `Save ${formatINR(parsedPreview)} Expense`
+              : 'Save Expense'}
+        </button>
+      </form>
     </div>
   )
 }

@@ -1,6 +1,14 @@
 export type Category = 'Food' | 'Travel' | 'Shopping' | 'Other'
 
-export type AppScreen = 'dashboard' | 'add-expense' | 'insights' | 'profile'
+export type AppScreen =
+  | 'dashboard'
+  | 'activity'
+  | 'add-expense'
+  | 'ask-pip'
+  | 'profile'
+  | 'budgets'
+  | 'savings-goals'
+  | 'insights'
 
 export type AuthScreen =
   | 'login'
@@ -18,6 +26,15 @@ export interface Expense {
   date: string // YYYY-MM-DD
   isDemo?: boolean
   legacyImportId?: string
+}
+
+export interface SavingsGoalItem {
+  id: string
+  targetAmount: number
+  targetDate: string | null
+  updatedAt: string
+  title: string
+  savedAmount: number
 }
 
 export interface PocketWiseState {

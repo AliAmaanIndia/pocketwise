@@ -1,38 +1,38 @@
-import { CATEGORIES } from '../data/demoData'
 import {
-  CategoryBreakdownItem,
-  Expense,
-  FinancialSummary,
-  SavingTip,
-} from '../types'
+  calculateCategoryBreakdown,
+  calculateMonthlyTotal,
+  calculateRemainingBudget,
+  fromPaise,
+  toPaise,
+} from '../engine/financialEngine'
+import { Expense, FinancialSummary, SavingTip } from '../types'
 import { formatINR } from './format'
 
 export function calculateSummary(
   expenses: Expense[],
   monthlyBudget: number,
-  savingsGoal: number
+  savingsGoal: number,
+  monthPrefix?: string
 ): FinancialSummary {
-  const totalSpent = expenses.reduce((sum, item) => sum + item.amount, 0)
-  const remainingBalance = monthlyBudget - totalSpent
-  const budgetUsedPercent =
-    monthlyBudget > 0 ? (totalSpent / monthlyBudget) * 100 : 0
-  const spendableBeforeGoal = remainingBalance - savingsGoal
-  const isOverBudget = remainingBalance < 0
-  const isSavingsGoalAtRisk = remainingBalance < savingsGoal
+  const totalSpent = calculateMonthlyTotal(expenses, monthPrefix)
+  const budgetState = calculateRemainingBudget(monthlyBudget, totalSpent)
+  const remainingBalance =
+    budgetState.status === 'no_budget'
+      ? fromPaise(-toPaise(totalSpent))
+      : budgetState.remaining
+  const spendableBeforeGoal = fromPaise(
+    toPaise(remainingBalance) - toPaise(savingsGoal)
+  )
+  const isOverBudget =
+    budgetState.status === 'exceeded' ||
+    (budgetState.status !== 'no_budget' && remainingBalance < 0)
+  const isSavingsGoalAtRisk =
+    savingsGoal > 0 && remainingBalance < savingsGoal
 
-  const categoryBreakdown: CategoryBreakdownItem[] = CATEGORIES.map(
-    (category) => {
-      const matching = expenses.filter((e) => e.category === category)
-      const amount = matching.reduce((sum, e) => sum + e.amount, 0)
-      return {
-        category,
-        amount,
-        count: matching.length,
-        percentOfSpent: totalSpent > 0 ? (amount / totalSpent) * 100 : 0,
-        percentOfBudget:
-          monthlyBudget > 0 ? (amount / monthlyBudget) * 100 : 0,
-      }
-    }
+  const categoryBreakdown = calculateCategoryBreakdown(
+    expenses,
+    monthlyBudget,
+    monthPrefix
   )
 
   return {
@@ -40,7 +40,7 @@ export function calculateSummary(
     savingsGoal,
     totalSpent,
     remainingBalance,
-    budgetUsedPercent,
+    budgetUsedPercent: budgetState.utilizationPercent,
     spendableBeforeGoal,
     isOverBudget,
     isSavingsGoalAtRisk,
@@ -59,14 +59,16 @@ export function generateSavingTips(
       {
         id: 'empty-start',
         title: 'Start logging small daily UPI & cash spends',
-        description: `You have your full ${formatINR(summary.monthlyBudget)} monthly budget available. Add your first expense to unlock category ratios and personalized saving calculations.`,
+        description:
+          summary.monthlyBudget > 0
+            ? `You have your full ${formatINR(summary.monthlyBudget)} monthly budget available. Add your first expense to unlock category ratios and personalized insights.`
+            : 'Set a monthly budget and add your first expense to unlock clear spending ratios and personalized insights.',
         metricLabel: '0% used',
         tone: 'teal',
       },
     ]
   }
 
-  // 1. Top spending category insight
   const sortedCategories = [...summary.categoryBreakdown].sort(
     (a, b) => b.amount - a.amount
   )
@@ -76,63 +78,62 @@ export function generateSavingTips(
     tips.push({
       id: 'top-category',
       title: `${top.category} is your biggest expense driver`,
-      description: `You have spent ${formatINR(top.amount)} on ${top.category}, which is ${top.percentOfSpent.toFixed(1)}% of your total spending. Trimming just 20% in ${top.category} would save you ${formatINR(potentialSave)} this month.`,
+      description: `You spent ${formatINR(top.amount)} on ${top.category} (${top.percentOfSpent.toFixed(1)}% of this period). Trimming 20% in ${top.category} frees up about ${formatINR(potentialSave)}.`,
       metricLabel: `${top.percentOfSpent.toFixed(0)}% of spend`,
       tone: 'navy',
     })
   }
 
-  // 2. Savings goal protection / gap calculation
-  if (summary.savingsGoal > 0) {
+  if (summary.monthlyBudget > 0 && summary.savingsGoal > 0) {
     if (summary.isOverBudget) {
       const overBy = Math.abs(summary.remainingBalance)
       tips.push({
         id: 'over-budget',
         title: 'Monthly budget exceeded',
-        description: `You are ${formatINR(overBy)} over your ${formatINR(summary.monthlyBudget)} budget, which puts your ${formatINR(summary.savingsGoal)} savings goal on hold. Pause non-essential purchases and review your highest category.`,
+        description: `You are ${formatINR(overBy)} over your ${formatINR(summary.monthlyBudget)} budget. Let's pause non-essential purchases and review your highest category together.`,
         metricLabel: `${formatINR(overBy)} over`,
         tone: 'rose',
       })
     } else if (summary.isSavingsGoalAtRisk) {
-      const gap = summary.savingsGoal - summary.remainingBalance
+      const gap = fromPaise(
+        toPaise(summary.savingsGoal) - toPaise(summary.remainingBalance)
+      )
       tips.push({
         id: 'goal-at-risk',
-        title: 'Savings goal is currently at risk',
-        description: `Your remaining balance (${formatINR(summary.remainingBalance)}) is ${formatINR(gap)} below your ${formatINR(summary.savingsGoal)} savings goal. Avoid further discretionary spending or adjust your goal realistically.`,
+        title: 'Savings target needs a gentle cushion',
+        description: `Your remaining monthly budget (${formatINR(summary.remainingBalance)}) is ${formatINR(gap)} below your ${formatINR(summary.savingsGoal)} goal. Keeping discretionary spends light will help close the gap.`,
         metricLabel: `${formatINR(gap)} short`,
         tone: 'amber',
       })
     } else {
       tips.push({
         id: 'goal-on-track',
-        title: 'Your savings goal is safely covered',
-        description: `To keep your ${formatINR(summary.savingsGoal)} savings goal intact, treat ${formatINR(summary.spendableBeforeGoal)} as your safe spending limit for the rest of the month.`,
-        metricLabel: `${formatINR(summary.spendableBeforeGoal)} safe to spend`,
+        title: 'Savings target is comfortably covered',
+        description: `To keep your ${formatINR(summary.savingsGoal)} target intact, treat ${formatINR(summary.spendableBeforeGoal)} as your safe spending cushion for the rest of the month.`,
+        metricLabel: `${formatINR(summary.spendableBeforeGoal)} cushion`,
         tone: 'teal',
       })
     }
   }
 
-  // 3. Small-ticket UPI/daily purchase awareness (entries <= ₹300)
   const smallPurchases = expenses.filter((e) => e.amount <= 300)
   if (smallPurchases.length >= 2) {
-    const smallTotal = smallPurchases.reduce((sum, e) => sum + e.amount, 0)
+    const smallTotal = calculateMonthlyTotal(smallPurchases)
     const share =
       summary.totalSpent > 0
         ? Math.round((smallTotal / summary.totalSpent) * 100)
         : 0
     tips.push({
       id: 'small-purchases',
-      title: 'Small purchases add up quickly',
-      description: `${smallPurchases.length} of your ${expenses.length} entries are ₹300 or less, adding up to ${formatINR(smallTotal)} (${share}% of total spend). Setting a weekly cap for quick snacks or auto rides helps protect pocket money.`,
+      title: 'Small daily spends add up quietly',
+      description: `${smallPurchases.length} of your ${expenses.length} entries are ₹300 or less, totaling ${formatINR(smallTotal)} (${share}% of spend). A gentle weekly snack or ride cap makes a big difference.`,
       metricLabel: `${smallPurchases.length} small entries`,
       tone: 'navy',
     })
   }
 
-  // 4. Budget utilization pace
-  const usedPct = summary.budgetUsedPercent
-  if (!summary.isOverBudget) {
+  if (summary.monthlyBudget > 0 && !summary.isOverBudget) {
+    const usedPct = summary.budgetUsedPercent
     const dailyOver10Days = Math.floor(
       Math.max(0, summary.spendableBeforeGoal) / 10
     )
@@ -141,12 +142,12 @@ export function generateSavingTips(
       title:
         usedPct >= 80
           ? 'Approaching your monthly budget limit'
-          : 'Healthy budget pace so far',
+          : 'Steady, healthy budget pace',
       description:
         usedPct >= 80
-          ? `You have used ${usedPct.toFixed(1)}% of your ${formatINR(summary.monthlyBudget)} budget with ${formatINR(summary.remainingBalance)} left. Stick to essential travel and food expenses.`
-          : `You have used ${usedPct.toFixed(1)}% of your ${formatINR(summary.monthlyBudget)} budget. If you spread your safe-to-spend buffer across 10 days, that equals about ${formatINR(dailyOver10Days)}/day.`,
-      metricLabel: `${usedPct.toFixed(0)}% budget used`,
+          ? `You used ${usedPct.toFixed(1)}% of your ${formatINR(summary.monthlyBudget)} budget with ${formatINR(summary.remainingBalance)} left. Focus on essentials first.`
+          : `You used ${usedPct.toFixed(1)}% of your ${formatINR(summary.monthlyBudget)} budget. Spreading your safe buffer across 10 days gives roughly ${formatINR(dailyOver10Days)}/day.`,
+      metricLabel: `${usedPct.toFixed(0)}% used`,
       tone: usedPct >= 80 ? 'amber' : 'teal',
     })
   }

@@ -117,12 +117,12 @@ export function LocalImportModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 sm:backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#263B30]/45 p-4 sm:backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="local-import-title"
     >
-      <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col rounded-3xl bg-white p-6 shadow-2xl">
+      <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col rounded-3xl border-[1.5px] border-[#D0E8D8] bg-[#FFF9F0] p-6 shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -299,7 +299,7 @@ export function LocalImportModal({
             type="button"
             onClick={onClose}
             disabled={isImporting}
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="play-btn-secondary min-h-[44px] rounded-full px-5 py-2.5 font-display text-sm font-semibold disabled:opacity-50"
           >
             Cancel
           </button>
@@ -307,7 +307,7 @@ export function LocalImportModal({
             type="button"
             onClick={handleConfirm}
             disabled={!canSubmit}
-            className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="play-btn-primary inline-flex min-h-[44px] items-center gap-2 rounded-full px-6 py-2.5 font-display text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isImporting ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

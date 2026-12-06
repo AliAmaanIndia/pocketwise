@@ -68,7 +68,7 @@ export async function initializeNativeAndroidUI(): Promise<() => void> {
 
   try {
     await StatusBar.setOverlaysWebView({ overlay: false })
-    await StatusBar.setBackgroundColor({ color: '#0F172A' })
+    await StatusBar.setBackgroundColor({ color: '#367E50' })
     await StatusBar.setStyle({ style: Style.Dark })
   } catch {
     // Non-fatal if status bar plugin is unavailable

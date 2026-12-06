@@ -1,4 +1,4 @@
-import { Category, Expense } from '../types'
+import { Category, Expense, SavingsGoalItem } from '../types'
 import { supabase } from '../utils/supabase'
 
 export interface CloudFinanceData {
@@ -8,6 +8,7 @@ export interface CloudFinanceData {
   savingsGoal: number | null
   savingsGoalId: string | null
   savingsGoalTargetDate: string | null
+  savingsGoals: SavingsGoalItem[]
   profileDisplayName: string | null
 }
 
@@ -42,6 +43,76 @@ interface DbProfileRow {
   display_name: string
 }
 
+interface GoalUiMetadata {
+  title: string
+  savedAmount: number
+}
+
+const GOAL_META_STORAGE_PREFIX = 'pocketwise_goal_meta_v1_'
+
+function readGoalMetaMap(userId: string): Record<string, GoalUiMetadata> {
+  try {
+    const raw = window.localStorage.getItem(`${GOAL_META_STORAGE_PREFIX}${userId}`)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, Partial<GoalUiMetadata>>
+    const clean: Record<string, GoalUiMetadata> = {}
+    for (const [id, item] of Object.entries(parsed)) {
+      if (item && typeof item === 'object') {
+        clean[id] = {
+          title:
+            typeof item.title === 'string' && item.title.trim()
+              ? item.title.trim().slice(0, 60)
+              : 'Savings Goal',
+          savedAmount:
+            typeof item.savedAmount === 'number' &&
+            Number.isFinite(item.savedAmount) &&
+            item.savedAmount >= 0
+              ? Math.round(item.savedAmount * 100) / 100
+              : 0,
+        }
+      }
+    }
+    return clean
+  } catch {
+    return {}
+  }
+}
+
+export function saveGoalUiMetadata(
+  userId: string,
+  goalId: string,
+  meta: GoalUiMetadata
+): void {
+  try {
+    const current = readGoalMetaMap(userId)
+    current[goalId] = {
+      title: meta.title.trim().slice(0, 60) || 'Savings Goal',
+      savedAmount: Math.max(0, Math.round(meta.savedAmount * 100) / 100),
+    }
+    window.localStorage.setItem(
+      `${GOAL_META_STORAGE_PREFIX}${userId}`,
+      JSON.stringify(current)
+    )
+  } catch {
+    // Non-fatal if storage quota is unavailable
+  }
+}
+
+export function removeGoalUiMetadata(userId: string, goalId: string): void {
+  try {
+    const current = readGoalMetaMap(userId)
+    if (goalId in current) {
+      delete current[goalId]
+      window.localStorage.setItem(
+        `${GOAL_META_STORAGE_PREFIX}${userId}`,
+        JSON.stringify(current)
+      )
+    }
+  } catch {
+    // Ignore storage cleanup errors
+  }
+}
+
 export function getCurrentMonthStartISO(): string {
   const now = new Date()
   const year = now.getFullYear()
@@ -61,6 +132,22 @@ function mapExpenseRow(row: DbExpenseRow): Expense {
   }
 }
 
+function mapSavingsGoalRow(
+  row: DbSavingsGoalRow,
+  metaMap: Record<string, GoalUiMetadata>,
+  index: number
+): SavingsGoalItem {
+  const meta = metaMap[row.id]
+  return {
+    id: row.id,
+    targetAmount: Number(row.goal_amount),
+    targetDate: row.target_date,
+    updatedAt: row.updated_at,
+    title: meta?.title || (index === 0 ? 'Primary Savings Goal' : `Savings Goal ${index + 1}`),
+    savedAmount: meta?.savedAmount ?? 0,
+  }
+}
+
 function requireClient() {
   if (!supabase) {
     throw new Error(
@@ -76,7 +163,7 @@ export async function fetchUserFinanceData(
   const client = requireClient()
   const budgetMonth = getCurrentMonthStartISO()
 
-  const [expensesRes, budgetRes, goalRes, profileRes] = await Promise.all([
+  const [expensesRes, budgetRes, goalsRes, profileRes] = await Promise.all([
     client
       .from('expenses')
       .select(
@@ -95,9 +182,7 @@ export async function fetchUserFinanceData(
       .from('savings_goals')
       .select('id, user_id, goal_amount, target_date, updated_at')
       .eq('user_id', userId)
-      .order('updated_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+      .order('updated_at', { ascending: false }),
     client
       .from('profiles')
       .select('id, display_name')
@@ -111,25 +196,32 @@ export async function fetchUserFinanceData(
   if (budgetRes.error) {
     throw new Error(`Failed to load monthly budget: ${budgetRes.error.message}`)
   }
-  if (goalRes.error) {
-    throw new Error(`Failed to load savings goal: ${goalRes.error.message}`)
+  if (goalsRes.error) {
+    throw new Error(`Failed to load savings goals: ${goalsRes.error.message}`)
   }
-  // Profile fetch is non-fatal if trigger hasn't populated yet
+
   const profileRow = profileRes.error
     ? null
     : (profileRes.data as DbProfileRow | null)
 
   const expenseRows = (expensesRes.data ?? []) as DbExpenseRow[]
   const budgetRow = budgetRes.data as DbBudgetRow | null
-  const goalRow = goalRes.data as DbSavingsGoalRow | null
+  const goalRows = (goalsRes.data ?? []) as DbSavingsGoalRow[]
+  const metaMap = readGoalMetaMap(userId)
+
+  const savingsGoals = goalRows.map((row, idx) =>
+    mapSavingsGoalRow(row, metaMap, idx)
+  )
+  const primaryGoal = savingsGoals[0] ?? null
 
   return {
     expenses: expenseRows.map(mapExpenseRow),
     monthlyBudget: budgetRow ? Number(budgetRow.monthly_budget) : null,
     budgetMonth,
-    savingsGoal: goalRow ? Number(goalRow.goal_amount) : null,
-    savingsGoalId: goalRow ? goalRow.id : null,
-    savingsGoalTargetDate: goalRow ? goalRow.target_date : null,
+    savingsGoal: primaryGoal ? primaryGoal.targetAmount : null,
+    savingsGoalId: primaryGoal ? primaryGoal.id : null,
+    savingsGoalTargetDate: primaryGoal ? primaryGoal.targetDate : null,
+    savingsGoals,
     profileDisplayName: profileRow?.display_name ?? null,
   }
 }
@@ -150,7 +242,7 @@ export async function createExpenseInCloud(
       user_id: userId,
       amount: input.amount,
       category: input.category,
-      note: input.note.trim() ? input.note.trim() : null,
+      note: input.note.trim() ? input.note.trim().slice(0, 80) : null,
       expense_date: input.date,
     })
     .select(
@@ -180,7 +272,7 @@ export async function updateExpenseInCloud(
     .update({
       amount: input.amount,
       category: input.category,
-      note: input.note.trim() ? input.note.trim() : null,
+      note: input.note.trim() ? input.note.trim().slice(0, 80) : null,
       expense_date: input.date,
     })
     .eq('id', expenseId)
@@ -210,6 +302,129 @@ export async function deleteExpenseInCloud(
   if (error) {
     throw new Error(error.message || 'Could not delete expense from Supabase.')
   }
+}
+
+export async function saveMonthlyBudgetInCloud(
+  userId: string,
+  monthlyBudget: number,
+  budgetMonth?: string
+): Promise<number> {
+  const client = requireClient()
+  const monthStart = budgetMonth ?? getCurrentMonthStartISO()
+  const { data, error } = await client
+    .from('budgets')
+    .upsert(
+      {
+        user_id: userId,
+        budget_month: monthStart,
+        monthly_budget: monthlyBudget,
+      },
+      { onConflict: 'user_id,budget_month' }
+    )
+    .select('monthly_budget')
+    .single()
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Could not save monthly budget.')
+  }
+  return Number(data.monthly_budget)
+}
+
+export async function createSavingsGoalInCloud(
+  userId: string,
+  input: {
+    title: string
+    targetAmount: number
+    savedAmount: number
+    targetDate: string | null
+  }
+): Promise<SavingsGoalItem> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('savings_goals')
+    .insert({
+      user_id: userId,
+      goal_amount: input.targetAmount,
+      target_date: input.targetDate || null,
+    })
+    .select('id, user_id, goal_amount, target_date, updated_at')
+    .single()
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Could not create savings goal.')
+  }
+
+  const row = data as DbSavingsGoalRow
+  saveGoalUiMetadata(userId, row.id, {
+    title: input.title,
+    savedAmount: input.savedAmount,
+  })
+  return {
+    id: row.id,
+    targetAmount: Number(row.goal_amount),
+    targetDate: row.target_date,
+    updatedAt: row.updated_at,
+    title: input.title.trim().slice(0, 60) || 'Savings Goal',
+    savedAmount: Math.max(0, Math.round(input.savedAmount * 100) / 100),
+  }
+}
+
+export async function updateSavingsGoalInCloud(
+  userId: string,
+  goalId: string,
+  input: {
+    title: string
+    targetAmount: number
+    savedAmount: number
+    targetDate: string | null
+  }
+): Promise<SavingsGoalItem> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('savings_goals')
+    .update({
+      goal_amount: input.targetAmount,
+      target_date: input.targetDate || null,
+    })
+    .eq('id', goalId)
+    .eq('user_id', userId)
+    .select('id, user_id, goal_amount, target_date, updated_at')
+    .single()
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Could not update savings goal.')
+  }
+
+  const row = data as DbSavingsGoalRow
+  saveGoalUiMetadata(userId, row.id, {
+    title: input.title,
+    savedAmount: input.savedAmount,
+  })
+  return {
+    id: row.id,
+    targetAmount: Number(row.goal_amount),
+    targetDate: row.target_date,
+    updatedAt: row.updated_at,
+    title: input.title.trim().slice(0, 60) || 'Savings Goal',
+    savedAmount: Math.max(0, Math.round(input.savedAmount * 100) / 100),
+  }
+}
+
+export async function deleteSavingsGoalInCloud(
+  userId: string,
+  goalId: string
+): Promise<void> {
+  const client = requireClient()
+  const { error } = await client
+    .from('savings_goals')
+    .delete()
+    .eq('id', goalId)
+    .eq('user_id', userId)
+
+  if (error) {
+    throw new Error(error.message || 'Could not delete savings goal.')
+  }
+  removeGoalUiMetadata(userId, goalId)
 }
 
 export async function saveBudgetAndGoalInCloud(
@@ -310,7 +525,6 @@ export async function importLocalRecordsToCloud(
 ): Promise<LocalImportResult> {
   const client = requireClient()
 
-  // Query live DB legacy_import_id values first for authoritative duplicate prevention
   const { data: existingRows, error: lookupError } = await client
     .from('expenses')
     .select('legacy_import_id')
@@ -328,7 +542,6 @@ export async function importLocalRecordsToCloud(
     }
   }
 
-  // Deduplicate both against DB and within the incoming batch
   const seenInBatch = new Set<string>()
   const freshExpenses: Expense[] = []
   for (const exp of input.expenses) {
@@ -360,7 +573,6 @@ export async function importLocalRecordsToCloud(
       )
 
     if (error) {
-      // Handle concurrent duplicate-key race gracefully row-by-row
       if (error.code === '23505') {
         for (const item of payload) {
           const singleRes = await client

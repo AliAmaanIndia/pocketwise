@@ -14,46 +14,39 @@ export const CATEGORY_META: Record<
   }
 > = {
   Food: {
-    color: '#0d9488', // teal-600
-    bgSoft: 'bg-teal-50',
-    text: 'text-teal-800',
-    border: 'border-teal-200',
-    barClass: 'bg-teal-600',
+    color: '#E59A1A', // warm golden yellow
+    bgSoft: 'bg-[#FFD98E]/65',
+    text: 'text-[#402D00]',
+    border: 'border-[#F2C36B]',
+    barClass: 'bg-[#E59A1A]',
     examples: 'Canteen, chai, snacks, mess',
   },
   Travel: {
-    color: '#1e3a8a', // blue-900 / navy
-    bgSoft: 'bg-blue-50',
-    text: 'text-blue-900',
-    border: 'border-blue-200',
-    barClass: 'bg-blue-800',
+    color: '#4B82C3', // soft sky blue
+    bgSoft: 'bg-[#A8C6EA]/60',
+    text: 'text-[#11324F]',
+    border: 'border-[#8EB2DE]',
+    barClass: 'bg-[#4B82C3]',
     examples: 'Metro, auto, bus pass',
   },
   Shopping: {
-    color: '#0284c7', // sky-600
-    bgSoft: 'bg-sky-50',
-    text: 'text-sky-800',
-    border: 'border-sky-200',
-    barClass: 'bg-sky-600',
+    color: '#7B5FD3', // soft lavender ink
+    bgSoft: 'bg-[#DCD0FF]/70',
+    text: 'text-[#1E1539]',
+    border: 'border-[#C5B3FF]',
+    barClass: 'bg-[#7B5FD3]',
     examples: 'Stationery, books, clothes',
   },
   Other: {
-    color: '#475569', // slate-600
-    bgSoft: 'bg-slate-100',
-    text: 'text-slate-700',
-    border: 'border-slate-200',
-    barClass: 'bg-slate-600',
+    color: '#367E50', // primary forest green
+    bgSoft: 'bg-[#B9EBC5]/70',
+    text: 'text-[#07381E]',
+    border: 'border-[#9ADCA9]',
+    barClass: 'bg-[#367E50]',
     examples: 'Data recharge, printouts',
   },
 }
 
-/**
- * Reconciles exactly to the YIIC Week 2 specification:
- * Monthly Budget: ₹5,000
- * Savings Goal:   ₹1,000
- * Total Spent:    ₹2,550 (Food ₹1,100 + Travel ₹650 + Shopping ₹500 + Other ₹300)
- * Remaining:      ₹2,450
- */
 export const DEMO_EXPENSES: Expense[] = [
   {
     id: 'demo-food-1',

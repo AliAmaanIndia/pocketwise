@@ -1,22 +1,83 @@
 @import "tailwindcss";
 
+@theme {
+  --font-display: 'Fredoka', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Varela Round', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  --color-play-canvas: #FFF9F0;
+  --color-play-surface: #FFFFFF;
+  --color-play-surface-low: #F6F0E7;
+  --color-play-surface-container: #EEF2EB;
+  --color-play-surface-high: #E7E2D9;
+
+  --color-play-primary: #367E50;
+  --color-play-primary-dark: #216B3F;
+  --color-play-primary-hover: #2C6D44;
+
+  --color-play-mint: #B9EBC5;
+  --color-play-mint-ink: #07381E;
+  --color-play-lavender: #DCD0FF;
+  --color-play-lavender-ink: #1E1539;
+  --color-play-yellow: #FFD98E;
+  --color-play-yellow-ink: #402D00;
+  --color-play-peach: #FFB8A9;
+  --color-play-peach-ink: #350F08;
+  --color-play-sky: #A8C6EA;
+  --color-play-sky-ink: #11324F;
+
+  --color-play-ink: #263B30;
+  --color-play-ink-muted: #4D6357;
+  --color-play-outline: #7F9688;
+  --color-play-border: #D0E8D8;
+
+  --color-play-error: #BA1A1A;
+  --color-play-error-bg: #FFDAD6;
+  --color-play-warning: #755A1C;
+  --color-play-warning-bg: #FFF3D1;
+}
+
+:root {
+  color-scheme: light;
+  --pw-canvas: #FFF9F0;
+  --pw-surface: #FFFFFF;
+  --pw-surface-low: #F6F0E7;
+  --pw-primary: #367E50;
+  --pw-primary-shadow: #216B3F;
+  --pw-ink: #263B30;
+  --pw-ink-muted: #4D6357;
+  --pw-border: #D0E8D8;
+  --pw-mint: #B9EBC5;
+  --pw-lavender: #DCD0FF;
+  --pw-yellow: #FFD98E;
+  --pw-peach: #FFB8A9;
+  --pw-sky: #A8C6EA;
+}
+
 @layer base {
   html {
     /* Use clip instead of hidden so Android WebView does not create nested
        scroll containers or break position:sticky */
     overflow-x: clip;
     -webkit-text-size-adjust: 100%;
+    background-color: #FFF9F0;
   }
 
   body {
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-      Roboto, sans-serif;
-    background-color: #f8fafc;
-    color: #0f172a;
+    font-family: var(--font-body);
+    background-color: #FFF9F0;
+    color: #263B30;
     overflow-x: clip;
     overscroll-behavior-y: contain;
     touch-action: pan-y pinch-zoom;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
   }
 
   button,
@@ -40,6 +101,186 @@
   }
 }
 
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile PocketWise Play button & card feel (GPU transform/opacity only) */
+.play-card {
+  background-color: #FFFFFF;
+  border: 1.5px solid #E3EBDF;
+  border-radius: 1.5rem;
+  box-shadow: 0 6px 20px rgba(38, 59, 48, 0.06);
+}
+
+.play-card-mint {
+  background-color: #B9EBC5;
+  border: 1.5px solid #9ADCA9;
+  border-radius: 1.5rem;
+  box-shadow: 0 6px 20px rgba(38, 59, 48, 0.06);
+}
+
+.play-btn-primary {
+  background-color: #367E50;
+  color: #FFFFFF;
+  box-shadow: 0 4px 0 #216B3F;
+  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.play-btn-primary:hover:not(:disabled) {
+  background-color: #2C6D44;
+}
+
+.play-btn-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #216B3F;
+}
+
+.play-btn-secondary {
+  background-color: #FFFFFF;
+  color: #263B30;
+  border: 1.5px solid #D0E8D8;
+  box-shadow: 0 3px 0 #D0E8D8;
+  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.play-btn-secondary:hover:not(:disabled) {
+  background-color: #F6FBF7;
+}
+
+.play-btn-secondary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #D0E8D8;
+}
+
+.play-btn-danger {
+  background-color: #BA1A1A;
+  color: #FFFFFF;
+  box-shadow: 0 4px 0 #891111;
+  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.play-btn-danger:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #891111;
+}
+
+.play-keypad-key {
+  background-color: #FFFFFF;
+  border: 1.5px solid #E3EBDF;
+  box-shadow: 0 3px 0 #D0E8D8;
+  transition: transform 100ms ease, box-shadow 100ms ease, background-color 100ms ease;
+}
+
+.play-keypad-key:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #D0E8D8;
+  background-color: #EEF7F0;
+}
+
+/* Custom Range Slider for Pip Spend vs Save Simulator */
+input[type='range'].play-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 12px;
+  border-radius: 9999px;
+  background: #E7E2D9;
+  outline: none;
+}
+
+input[type='range'].play-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: #367E50;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 3px 8px rgba(38, 59, 48, 0.28);
+  cursor: pointer;
+}
+
+input[type='range'].play-slider::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: #367E50;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 3px 8px rgba(38, 59, 48, 0.28);
+  cursor: pointer;
+}
+
+/* Pip mascot animations (transform & opacity only) */
+@keyframes pip-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes pip-bounce-tap {
+  0% {
+    transform: scale(1) translateY(0px);
+  }
+  35% {
+    transform: scale(1.08, 0.92) translateY(2px);
+  }
+  70% {
+    transform: scale(0.96, 1.06) translateY(-6px);
+  }
+  100% {
+    transform: scale(1) translateY(0px);
+  }
+}
+
+@keyframes pip-blink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+.pip-float {
+  animation: pip-float 3.2s ease-in-out infinite;
+}
+
+.pip-tap-bounce {
+  animation: pip-bounce-tap 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pip-eye-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pip-blink 4.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pip-float,
+  .pip-tap-bounce,
+  .pip-eye-blink {
+    animation: none !important;
+  }
+
+  .play-btn-primary,
+  .play-btn-secondary,
+  .play-btn-danger,
+  .play-keypad-key {
+    transition: none !important;
+  }
+}
+
+/* Safe area helpers */
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
 }
@@ -49,7 +290,7 @@
 }
 
 .pb-mobile-nav-safe {
-  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(7.25rem + env(safe-area-inset-bottom, 0px));
 }
 
 /* Lock background page scrolling while any modal dialog is open */
@@ -69,7 +310,7 @@ html.android-native *::after {
 
 html.android-native .mobile-sticky-header,
 html.android-native .mobile-bottom-nav {
-  background-color: #ffffff;
+  background-color: #FFF9F0;
 }
 
 /* Hide fixed mobile bottom nav while Android soft keyboard is open so it never covers form buttons */

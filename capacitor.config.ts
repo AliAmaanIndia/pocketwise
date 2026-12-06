@@ -12,14 +12,14 @@ const config: CapacitorConfig = {
   android: {
     allowMixedContent: false,
     webContentsDebuggingEnabled: false,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#FFF9F0',
   },
   plugins: {
     SplashScreen: {
       launchShowDuration: 1500,
       launchAutoHide: true,
       launchFadeOutDuration: 250,
-      backgroundColor: '#0f172a',
+      backgroundColor: '#FFF9F0',
       androidSplashResourceName: 'splash',
       androidScaleType: 'CENTER_CROP',
       showSpinner: false,
@@ -28,7 +28,7 @@ const config: CapacitorConfig = {
     },
     StatusBar: {
       style: 'DARK',
-      backgroundColor: '#0f172a',
+      backgroundColor: '#367E50',
       overlaysWebView: false,
     },
     Keyboard: {

@@ -147,7 +147,7 @@ export function LoginScreen({
           <button
             type="button"
             onClick={() => onNavigateAuth('signup')}
-            className="font-bold text-teal-700 hover:text-teal-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded"
+            className="font-bold text-[#367E50] hover:text-[#216B3F] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50] rounded"
           >
             Create a student account
           </button>
@@ -262,10 +262,10 @@ export function LoginScreen({
             placeholder="you@student.edu"
             aria-invalid={Boolean(fieldErrors.email)}
             aria-describedby={fieldErrors.email ? 'login-email-error' : undefined}
-            className={`mt-1.5 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+            className={`mt-1.5 w-full rounded-2xl border-[1.5px] bg-white px-4 py-3 text-sm text-[#263B30] placeholder:text-[#7F9688] focus:outline-none focus:ring-2 ${
               fieldErrors.email
-                ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
-                : 'border-slate-300 focus:border-teal-600 focus:ring-teal-500/20'
+                ? 'border-[#BA1A1A] focus:border-[#BA1A1A] focus:ring-[#BA1A1A]/20'
+                : 'border-[#D0E8D8] focus:border-[#367E50] focus:ring-[#367E50]/20'
             }`}
             required
           />
@@ -291,7 +291,7 @@ export function LoginScreen({
             <button
               type="button"
               onClick={() => onNavigateAuth('forgot-password')}
-              className="text-xs font-semibold text-teal-700 hover:text-teal-800 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded"
+              className="text-xs font-semibold text-[#367E50] hover:text-[#216B3F] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50] rounded"
             >
               Forgot password?
             </button>
@@ -312,10 +312,10 @@ export function LoginScreen({
               aria-describedby={
                 fieldErrors.password ? 'login-password-error' : undefined
               }
-              className={`w-full rounded-xl border bg-white py-2.5 pl-3.5 pr-11 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+              className={`w-full rounded-2xl border-[1.5px] bg-white py-3 pl-4 pr-11 text-sm text-[#263B30] placeholder:text-[#7F9688] focus:outline-none focus:ring-2 ${
                 fieldErrors.password
-                  ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
-                  : 'border-slate-300 focus:border-teal-600 focus:ring-teal-500/20'
+                  ? 'border-[#BA1A1A] focus:border-[#BA1A1A] focus:ring-[#BA1A1A]/20'
+                  : 'border-[#D0E8D8] focus:border-[#367E50] focus:ring-[#367E50]/20'
               }`}
               required
             />
@@ -346,7 +346,7 @@ export function LoginScreen({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+          className="play-btn-primary inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full px-5 py-3 font-display text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#367E50]"
         >
           {isSubmitting ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
