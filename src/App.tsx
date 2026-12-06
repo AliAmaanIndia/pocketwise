@@ -120,10 +120,17 @@ export function App() {
   )
 
   const fetchSeqRef = useRef(0)
+  const backHandlerRef = useRef<() => boolean>(() => false)
 
   // Configure native Android status bar & keyboard once on startup
   useEffect(() => {
-    void initializeNativeAndroidUI()
+    let cleanup: (() => void) | undefined
+    void initializeNativeAndroidUI().then((fn) => {
+      cleanup = fn
+    })
+    return () => {
+      cleanup?.()
+    }
   }, [])
 
   // Hide native Android splash screen once auth bootstrap finishes
@@ -145,55 +152,52 @@ export function App() {
     }
   }, [])
 
-  // Functional Android hardware/gesture Back button handling
-  useEffect(() => {
-    let cleanup: (() => void) | undefined
-    void registerAndroidBackButton(() => {
-      if (isLocalImportOpen) {
-        setIsLocalImportOpen(false)
-        return true
-      }
-      if (isBudgetModalOpen) {
-        setIsBudgetModalOpen(false)
-        return true
-      }
-      if (expenseToEdit) {
-        setExpenseToEdit(null)
-        return true
-      }
-      if (expenseToDelete) {
-        setExpenseToDelete(null)
-        return true
-      }
-      if (session) {
-        if (currentScreen !== 'dashboard') {
-          setCurrentScreen('dashboard')
-          pushPath(APP_SCREEN_PATHS.dashboard)
-          return true
-        }
-        return false
-      }
-      if (authScreen !== 'login') {
-        setAuthScreen('login')
-        pushPath(AUTH_SCREEN_PATHS.login)
+  // Keep latest back-button logic in a ref so the native Capacitor listener registers once
+  backHandlerRef.current = () => {
+    if (isLocalImportOpen) {
+      setIsLocalImportOpen(false)
+      return true
+    }
+    if (isBudgetModalOpen) {
+      setIsBudgetModalOpen(false)
+      return true
+    }
+    if (expenseToEdit) {
+      setExpenseToEdit(null)
+      return true
+    }
+    if (expenseToDelete) {
+      setExpenseToDelete(null)
+      return true
+    }
+    if (session) {
+      if (currentScreen !== 'dashboard') {
+        setCurrentScreen('dashboard')
+        pushPath(APP_SCREEN_PATHS.dashboard)
         return true
       }
       return false
-    }).then((fn) => {
-      cleanup = fn
-    })
+    }
+    if (authScreen !== 'login') {
+      setAuthScreen('login')
+      pushPath(AUTH_SCREEN_PATHS.login)
+      return true
+    }
+    return false
+  }
+
+  // Register Android hardware/gesture Back button once on mount
+  useEffect(() => {
+    let cleanup: (() => void) | undefined
+    void registerAndroidBackButton(() => backHandlerRef.current()).then(
+      (fn) => {
+        cleanup = fn
+      }
+    )
     return () => {
       cleanup?.()
     }
-  }, [
-    isLocalImportOpen,
-    isBudgetModalOpen,
-    expenseToEdit,
-    expenseToDelete,
-    session,
-    currentScreen,
-    authScreen,
-  ])
+  }, [])
 
   const clearPrivateState = useCallback(() => {
     setExpenses([])
@@ -372,23 +376,23 @@ export function App() {
     return user?.email?.split('@')[0] || undefined
   }, [profileDisplayName, user])
 
-  const handleNavigate = (screen: Screen) => {
+  const handleNavigate = useCallback((screen: Screen) => {
     setCurrentScreen(screen)
     pushPath(APP_SCREEN_PATHS[screen])
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }, [])
 
-  const handleNavigateAuth = (screen: AuthScreen) => {
+  const handleNavigateAuth = useCallback((screen: AuthScreen) => {
     setAuthScreen(screen)
     setRedirectNotice(null)
     if (screen !== 'login') {
       setLoginSuccessNotice(null)
     }
     pushPath(AUTH_SCREEN_PATHS[screen])
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }, [])
 
-  const handleLogout = async () => {
+  const handleLogout = useCallback(async () => {
     if (isLoggingOut) return
     setIsLoggingOut(true)
     try {
@@ -406,7 +410,7 @@ export function App() {
     } finally {
       setIsLoggingOut(false)
     }
-  }
+  }, [isLoggingOut, signOut, showToast, clearPrivateState])
 
   const handleAddExpense = async (data: {
     amount: number
@@ -424,7 +428,7 @@ export function App() {
     setCurrentScreen('dashboard')
     pushPath(APP_SCREEN_PATHS.dashboard)
     showToast(`${formatINR(created.amount)} expense added successfully!`)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo({ top: 0, behavior: 'auto' })
   }
 
   const handleUpdateExpense = async (
@@ -529,7 +533,7 @@ export function App() {
   // 1. Missing Supabase environment configuration guard
   if (!isConfigured) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4">
         <div className="w-full max-w-md rounded-3xl border border-amber-200 bg-white p-6 shadow-sm">
           <div className="flex items-center gap-3 text-amber-700">
             <AlertTriangle className="h-6 w-6 shrink-0" aria-hidden="true" />
@@ -560,7 +564,7 @@ export function App() {
   // 2. Initial session check loading state (prevents flashing protected content)
   if (isLoading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 text-center">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-slate-50 px-4 text-center">
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 to-teal-700 text-white shadow-md">
           <Wallet className="h-6 w-6" aria-hidden="true" />
         </div>
@@ -609,7 +613,7 @@ export function App() {
 
   // 5. Protected authenticated application screens (Supabase-backed)
   return (
-    <div className="pb-mobile-nav-safe min-h-screen bg-slate-50 sm:pb-12">
+    <div className="pb-mobile-nav-safe min-h-[100dvh] bg-slate-50 sm:pb-12">
       <Navbar
         currentScreen={currentScreen}
         displayName={displayName}

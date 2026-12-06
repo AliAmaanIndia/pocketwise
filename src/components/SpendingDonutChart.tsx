@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { CATEGORY_META } from '../data/demoData'
 import { CategoryBreakdownItem } from '../types'
 import { formatINR } from '../utils/format'
@@ -7,7 +8,7 @@ interface SpendingDonutChartProps {
   totalSpent: number
 }
 
-export function SpendingDonutChart({
+export const SpendingDonutChart = memo(function SpendingDonutChart({
   breakdown,
   totalSpent,
 }: SpendingDonutChartProps) {
@@ -94,4 +95,4 @@ export function SpendingDonutChart({
       </div>
     </div>
   )
-}
+})

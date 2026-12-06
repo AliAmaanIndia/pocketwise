@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   LayoutDashboard,
   Loader2,
@@ -49,7 +50,7 @@ const NAV_ITEMS: {
   },
 ]
 
-export function Navbar({
+export const Navbar = memo(function Navbar({
   currentScreen,
   displayName,
   isLoggingOut = false,
@@ -59,7 +60,7 @@ export function Navbar({
   return (
     <>
       {/* Top header */}
-      <header className="pt-safe sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
+      <header className="mobile-sticky-header pt-safe sticky top-0 z-30 border-b border-slate-200/90 bg-white sm:bg-white/95 sm:backdrop-blur">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
           <button
             type="button"
@@ -145,7 +146,7 @@ export function Navbar({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur sm:hidden"
+        className="mobile-bottom-nav pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white sm:hidden"
       >
         <div className="mx-auto grid max-w-md grid-cols-4 px-2 py-1.5">
           {NAV_ITEMS.map((item) => {
@@ -172,4 +173,4 @@ export function Navbar({
       </nav>
     </>
   )
-}
+})

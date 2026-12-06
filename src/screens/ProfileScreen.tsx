@@ -464,7 +464,7 @@ export function ProfileScreen({
             </div>
 
             {showLocalPreview && (
-              <div className="mt-3 max-h-52 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+              <div className="mt-3 max-h-52 overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
                 {localExpenses.length === 0 ? (
                   <p className="py-2 text-center text-xs text-slate-500">
                     No local expenses saved on this device.

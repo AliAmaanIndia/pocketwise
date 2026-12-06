@@ -7,6 +7,7 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react'
+import { useModalScrollLock } from '../hooks/useModalScrollLock'
 import { Expense, PocketWiseState } from '../types'
 import { formatDate, formatINR } from '../utils/format'
 
@@ -37,6 +38,8 @@ export function LocalImportModal({
   const [ownershipConfirmed, setOwnershipConfirmed] = useState(false)
   const [isImporting, setIsImporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useModalScrollLock(Boolean(isOpen && localState))
 
   const localExpenses = useMemo(
     () => localState?.expenses ?? [],
@@ -114,12 +117,12 @@ export function LocalImportModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 sm:backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="local-import-title"
     >
-      <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-3xl bg-white p-6 shadow-2xl">
+      <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col rounded-3xl bg-white p-6 shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -150,7 +153,7 @@ export function LocalImportModal({
         </div>
 
         {/* Scrollable Content */}
-        <div className="mt-4 flex-1 space-y-4 overflow-y-auto pr-1">
+        <div className="mt-4 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
           {/* Account Ownership Warning */}
           <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-950">
             <div className="flex items-start gap-2.5">

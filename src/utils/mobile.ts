@@ -48,8 +48,23 @@ export function isValidMobileAuthCallbackUrl(rawUrl: string): boolean {
   }
 }
 
-export async function initializeNativeAndroidUI(): Promise<void> {
-  if (!isNativeAndroid()) return
+function scrollFocusedFieldIntoView(): void {
+  const active = document.activeElement
+  if (
+    active instanceof HTMLInputElement ||
+    active instanceof HTMLTextAreaElement ||
+    active instanceof HTMLSelectElement
+  ) {
+    window.requestAnimationFrame(() => {
+      active.scrollIntoView({ block: 'center', behavior: 'auto' })
+    })
+  }
+}
+
+export async function initializeNativeAndroidUI(): Promise<() => void> {
+  if (!isNativeAndroid()) return () => {}
+
+  document.documentElement.classList.add('android-native')
 
   try {
     await StatusBar.setOverlaysWebView({ overlay: false })
@@ -60,10 +75,44 @@ export async function initializeNativeAndroidUI(): Promise<void> {
   }
 
   try {
-    await Keyboard.setResizeMode({ mode: KeyboardResize.Body })
+    await Keyboard.setResizeMode({ mode: KeyboardResize.Native })
     await Keyboard.setScroll({ isDisabled: false })
   } catch {
     // Non-fatal if keyboard plugin is unavailable
+  }
+
+  const cleanups: Array<() => void> = []
+
+  try {
+    const showHandle = await Keyboard.addListener('keyboardWillShow', () => {
+      document.documentElement.classList.add('keyboard-open')
+    })
+    cleanups.push(() => void showHandle.remove())
+
+    const didShowHandle = await Keyboard.addListener('keyboardDidShow', () => {
+      document.documentElement.classList.add('keyboard-open')
+      scrollFocusedFieldIntoView()
+    })
+    cleanups.push(() => void didShowHandle.remove())
+
+    const hideHandle = await Keyboard.addListener('keyboardWillHide', () => {
+      document.documentElement.classList.remove('keyboard-open')
+    })
+    cleanups.push(() => void hideHandle.remove())
+
+    const didHideHandle = await Keyboard.addListener('keyboardDidHide', () => {
+      document.documentElement.classList.remove('keyboard-open')
+    })
+    cleanups.push(() => void didHideHandle.remove())
+  } catch {
+    // Non-fatal if keyboard listeners are unavailable
+  }
+
+  return () => {
+    document.documentElement.classList.remove('keyboard-open')
+    for (const fn of cleanups) {
+      fn()
+    }
   }
 }
 

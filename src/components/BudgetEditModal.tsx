@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { Loader2, SlidersHorizontal, X } from 'lucide-react'
+import { useModalScrollLock } from '../hooks/useModalScrollLock'
 import { formatINR } from '../utils/format'
 
 interface BudgetEditModalProps {
@@ -21,6 +22,8 @@ export function BudgetEditModal({
   const [goalInput, setGoalInput] = useState(String(savingsGoal))
   const [error, setError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+
+  useModalScrollLock(isOpen)
 
   useEffect(() => {
     if (isOpen) {
@@ -80,12 +83,12 @@ export function BudgetEditModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 sm:backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-budget-title"
     >
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-6 shadow-xl">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-teal-700">

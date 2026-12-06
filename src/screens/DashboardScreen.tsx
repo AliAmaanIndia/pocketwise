@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
@@ -52,6 +52,14 @@ export function DashboardScreen({
 }: DashboardScreenProps) {
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
 
+  const filteredExpenses = useMemo(
+    () =>
+      selectedCategory === 'All'
+        ? expenses
+        : expenses.filter((e) => e.category === selectedCategory),
+    [expenses, selectedCategory]
+  )
+
   if (isLoadingData) {
     return (
       <div
@@ -72,11 +80,6 @@ export function DashboardScreen({
       </div>
     )
   }
-
-  const filteredExpenses =
-    selectedCategory === 'All'
-      ? expenses
-      : expenses.filter((e) => e.category === selectedCategory)
 
   const clampedBudgetPct = Math.min(100, Math.max(0, summary.budgetUsedPercent))
 
@@ -171,7 +174,7 @@ export function DashboardScreen({
         className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-[#152c4e] to-teal-800 p-6 text-white shadow-lg sm:p-7"
       >
         <div
-          className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-teal-400/15 blur-2xl"
+          className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-[radial-gradient(circle,rgba(45,212,191,0.22)_0%,rgba(45,212,191,0)_70%)]"
           aria-hidden="true"
         />
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
@@ -210,7 +213,7 @@ export function DashboardScreen({
             <button
               type="button"
               onClick={onOpenBudgetEdit}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 py-3 text-sm font-semibold text-white backdrop-blur-xs transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/12 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"
             >
               <Pencil className="h-4 w-4" aria-hidden="true" />
               Edit Budget
@@ -220,7 +223,7 @@ export function DashboardScreen({
 
         {/* 3 Key Metrics Row */}
         <div className="relative mt-6 grid grid-cols-3 gap-2.5 border-t border-white/15 pt-5 sm:gap-4">
-          <div className="rounded-2xl bg-white/10 p-3 backdrop-blur-xs">
+          <div className="rounded-2xl bg-white/12 p-3">
             <p className="text-[11px] font-medium text-slate-200">
               Monthly Budget
             </p>
@@ -228,7 +231,7 @@ export function DashboardScreen({
               {formatINR(summary.monthlyBudget)}
             </p>
           </div>
-          <div className="rounded-2xl bg-white/10 p-3 backdrop-blur-xs">
+          <div className="rounded-2xl bg-white/12 p-3">
             <p className="text-[11px] font-medium text-slate-200">
               Total Spent
             </p>
@@ -236,7 +239,7 @@ export function DashboardScreen({
               {formatINR(summary.totalSpent)}
             </p>
           </div>
-          <div className="rounded-2xl bg-white/10 p-3 backdrop-blur-xs">
+          <div className="rounded-2xl bg-white/12 p-3">
             <p className="text-[11px] font-medium text-slate-200">
               Savings Goal
             </p>

@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -46,6 +47,15 @@ export function InsightsScreen({
   onRetryLoad,
   onNavigate,
 }: InsightsScreenProps) {
+  const tips = useMemo(
+    () => generateSavingTips(summary, expenses),
+    [summary, expenses]
+  )
+  const sortedBreakdown = useMemo(
+    () => [...summary.categoryBreakdown].sort((a, b) => b.amount - a.amount),
+    [summary.categoryBreakdown]
+  )
+
   if (isLoadingData) {
     return (
       <div
@@ -63,11 +73,6 @@ export function InsightsScreen({
       </div>
     )
   }
-
-  const tips = generateSavingTips(summary, expenses)
-  const sortedBreakdown = [...summary.categoryBreakdown].sort(
-    (a, b) => b.amount - a.amount
-  )
 
   return (
     <div className="space-y-6">

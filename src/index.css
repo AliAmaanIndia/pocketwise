@@ -2,8 +2,9 @@
 
 @layer base {
   html {
-    overflow-x: hidden;
-    scroll-behavior: smooth;
+    /* Use clip instead of hidden so Android WebView does not create nested
+       scroll containers or break position:sticky */
+    overflow-x: clip;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -12,9 +13,9 @@
       Roboto, sans-serif;
     background-color: #f8fafc;
     color: #0f172a;
-    overflow-x: hidden;
+    overflow-x: clip;
     overscroll-behavior-y: contain;
-    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y pinch-zoom;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -48,5 +49,34 @@
 }
 
 .pb-mobile-nav-safe {
-  padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Lock background page scrolling while any modal dialog is open */
+html.modal-scroll-locked,
+body.modal-scroll-locked {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Android native WebView performance & keyboard ergonomics (does not affect desktop web) */
+html.android-native *,
+html.android-native *::before,
+html.android-native *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.android-native .mobile-sticky-header,
+html.android-native .mobile-bottom-nav {
+  background-color: #ffffff;
+}
+
+/* Hide fixed mobile bottom nav while Android soft keyboard is open so it never covers form buttons */
+html.keyboard-open .mobile-bottom-nav {
+  display: none !important;
+}
+
+html.keyboard-open .pb-mobile-nav-safe {
+  padding-bottom: 1.5rem;
 }
