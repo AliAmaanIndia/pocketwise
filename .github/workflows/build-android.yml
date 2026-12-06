@@ -1,0 +1,120 @@
+name: Build PocketWise Android APK
+
+on:
+  push:
+    branches:
+      - feature/android-apk
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android-apk:
+    name: Compile PocketWise.apk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify required GitHub Actions secrets
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          missing=0
+          if [ -z "$VITE_SUPABASE_URL" ]; then
+            echo "::error::Missing required repository secret: VITE_SUPABASE_URL (Settings -> Secrets and variables -> Actions)."
+            missing=1
+          elif [[ "$VITE_SUPABASE_URL" != https://* ]]; then
+            echo "::error::VITE_SUPABASE_URL must use HTTPS."
+            missing=1
+          fi
+
+          if [ -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::error::Missing required repository secret: VITE_SUPABASE_PUBLISHABLE_KEY (Settings -> Secrets and variables -> Actions)."
+            missing=1
+          elif [[ "$VITE_SUPABASE_PUBLISHABLE_KEY" == *"service_role"* ]] || [[ "$VITE_SUPABASE_PUBLISHABLE_KEY" == sb_secret_* ]]; then
+            echo "::error::Refusing to bundle a private/service-role Supabase key into the APK. Use only the public publishable key."
+            missing=1
+          fi
+
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+          echo "Required client-safe environment secrets are present."
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK Platform 36 and Build Tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install npm dependencies from lockfile
+        run: npm ci
+
+      - name: Build PocketWise Vite bundle
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: npm run build
+
+      - name: Verify Vite dist bundle exists
+        run: |
+          if [ ! -f "dist/index.html" ]; then
+            echo "::error::Vite build did not produce dist/index.html."
+            exit 1
+          fi
+
+      - name: Synchronise web assets with Capacitor Android
+        run: npx cap sync android
+
+      - name: Grant execute permission to Gradle wrapper
+        run: chmod +x android/gradlew
+
+      - name: Build installable Android Debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Verify and rename APK to PocketWise.apk
+        run: |
+          APK_SOURCE="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK_SOURCE" ]; then
+            echo "::error::Expected APK was not generated at $APK_SOURCE."
+            exit 1
+          fi
+          mkdir -p output
+          cp "$APK_SOURCE" output/PocketWise.apk
+          ls -lh output/PocketWise.apk
+          sha256sum output/PocketWise.apk
+
+      - name: Upload PocketWise.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketWise-Android-APK
+          path: output/PocketWise.apk
+          if-no-files-found: error
+          retention-days: 30
