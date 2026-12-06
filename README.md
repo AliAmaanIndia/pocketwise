@@ -42,6 +42,12 @@ PocketWise compiles `PocketWise.apk` automatically in the cloud using `.github/w
 In your GitHub repository → **Settings → Secrets and variables → Actions → New repository secret**, add:
 - `VITE_SUPABASE_URL` — your Supabase project HTTPS URL
 - `VITE_SUPABASE_PUBLISHABLE_KEY` — your Supabase public publishable key
+- `ANDROID_KEYSTORE_BASE64` — Base64-encoded permanent Android release keystore
+- `ANDROID_KEYSTORE_PASSWORD` — strong keystore password
+- `ANDROID_KEY_ALIAS` — signing key alias (e.g. `pocketwise-release`)
+- `ANDROID_KEY_PASSWORD` — strong key password
+
+> **Permanent Signing Policy:** Release builds (`assembleRelease`) strictly require all four Android signing secrets and verify signatures with Android `apksigner`. Never commit `*.keystore`, `*.jks`, or passwords to Git, and keep an encrypted offline backup of your keystore and passwords so future versions can update seamlessly in place.
 
 ### 2. Configure Supabase Auth Redirect URLs
 In **Supabase Dashboard → Authentication → URL Configuration → Redirect URLs**, keep your web URLs and add the Android deep-link callback:
