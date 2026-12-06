@@ -5,10 +5,17 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react'
-import type { AuthError, Session, User } from '@supabase/supabase-js'
+import { App as CapacitorApp } from '@capacitor/app'
+import type { AuthError, EmailOtpType, Session, User } from '@supabase/supabase-js'
 import { formatAuthError, parseAuthError } from '../utils/authRouting'
+import {
+  getAuthRedirectUrl,
+  isNativePlatform,
+  isValidMobileAuthCallbackUrl,
+} from '../utils/mobile'
 import {
   consumeLastAuthRetryAfterSeconds,
   isSupabaseConfigured,
@@ -72,6 +79,15 @@ function getAuthUrlError(): { message: string; code?: string } | null {
   return { message: message.replace(/\+/g, ' '), code }
 }
 
+const VALID_EMAIL_OTP_TYPES = new Set<EmailOtpType>([
+  'signup',
+  'invite',
+  'magiclink',
+  'recovery',
+  'email_change',
+  'email',
+])
+
 function toAuthErrorResult(action: string, error: AuthError): AuthResult {
   const headerRetryAfter = consumeLastAuthRetryAfterSeconds()
   const parsed = parseAuthError(error, headerRetryAfter)
@@ -106,6 +122,124 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     message: string
   } | null>(null)
 
+  const processedCallbacksRef = useRef<Set<string>>(new Set())
+  const manualSignOutRef = useRef(false)
+  const hadActiveSessionRef = useRef(false)
+
+  const processMobileAuthCallback = useCallback(async (rawUrl: string) => {
+    if (!supabase) return
+    if (!isValidMobileAuthCallbackUrl(rawUrl)) return
+    if (processedCallbacksRef.current.has(rawUrl)) return
+    processedCallbacksRef.current.add(rawUrl)
+
+    try {
+      const parsed = new URL(rawUrl)
+      const searchParams = parsed.searchParams
+      const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''))
+
+      const errMsg =
+        hashParams.get('error_description') ||
+        searchParams.get('error_description') ||
+        hashParams.get('error') ||
+        searchParams.get('error')
+      if (errMsg) {
+        const errCode =
+          hashParams.get('error_code') ||
+          searchParams.get('error_code') ||
+          undefined
+        setAuthBanner({
+          type: 'error',
+          message: formatAuthError({
+            message: errMsg.replace(/\+/g, ' '),
+            code: errCode,
+          }),
+        })
+        return
+      }
+
+      const callbackType = (
+        hashParams.get('type') ||
+        searchParams.get('type') ||
+        ''
+      ).toLowerCase()
+      const code = searchParams.get('code')
+      const tokenHash = searchParams.get('token_hash')
+      const accessToken = hashParams.get('access_token')
+      const refreshToken = hashParams.get('refresh_token')
+
+      if (code) {
+        const { data, error } = await supabase.auth.exchangeCodeForSession(code)
+        if (error) {
+          setAuthBanner({ type: 'error', message: formatAuthError(error) })
+          return
+        }
+        setSession(data.session)
+        setUser(data.session?.user ?? null)
+        if (callbackType === 'recovery') {
+          setIsPasswordRecovery(true)
+        } else if (data.session) {
+          setAuthBanner({
+            type: 'success',
+            message: 'Email verified! Welcome to PocketWise.',
+          })
+        }
+        return
+      }
+
+      if (
+        tokenHash &&
+        VALID_EMAIL_OTP_TYPES.has(callbackType as EmailOtpType)
+      ) {
+        const { data, error } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash,
+          type: callbackType as EmailOtpType,
+        })
+        if (error) {
+          setAuthBanner({ type: 'error', message: formatAuthError(error) })
+          return
+        }
+        setSession(data.session)
+        setUser(data.session?.user ?? null)
+        if (callbackType === 'recovery') {
+          setIsPasswordRecovery(true)
+        } else {
+          setAuthBanner({
+            type: 'success',
+            message: 'Email verified! Welcome to PocketWise.',
+          })
+        }
+        return
+      }
+
+      if (accessToken && refreshToken) {
+        const { data, error } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        })
+        if (error) {
+          setAuthBanner({ type: 'error', message: formatAuthError(error) })
+          return
+        }
+        setSession(data.session)
+        setUser(data.session?.user ?? null)
+        if (callbackType === 'recovery') {
+          setIsPasswordRecovery(true)
+        } else {
+          setAuthBanner({
+            type: 'success',
+            message: 'Email verified! Welcome to PocketWise.',
+          })
+        }
+      }
+    } catch {
+      setAuthBanner({
+        type: 'error',
+        message:
+          'Could not complete authentication from the link. Please request a fresh email or log in.',
+      })
+    }
+  }, [])
+
   useEffect(() => {
     if (!supabase) {
       setIsLoading(false)
@@ -113,6 +247,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let mounted = true
+    let removeUrlListener: (() => void) | undefined
+    let removeStateListener: (() => void) | undefined
 
     const urlError = getAuthUrlError()
     if (urlError) {
@@ -123,11 +259,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const hashLower = window.location.hash.toLowerCase()
-    const isSignupCallback = hashLower.includes('type=signup')
+    const searchLower = window.location.search.toLowerCase()
+    const isSignupCallback =
+      hashLower.includes('type=signup') || searchLower.includes('type=signup')
 
-    supabase.auth
-      .getSession()
-      .then(({ data, error }) => {
+    const bootstrapSession = async () => {
+      try {
+        // Cold-start native Android deep link (com.pocketwise.app://auth/callback)
+        if (isNativePlatform()) {
+          try {
+            const launch = await CapacitorApp.getLaunchUrl()
+            if (launch?.url) {
+              await processMobileAuthCallback(launch.url)
+            }
+          } catch {
+            // Non-fatal if no launch URL is present
+          }
+        }
+
+        const { data, error } = await supabase!.auth.getSession()
         if (!mounted) return
         if (error) {
           setAuthBanner({
@@ -137,6 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } else {
           setSession(data.session)
           setUser(data.session?.user ?? null)
+          hadActiveSessionRef.current = Boolean(data.session)
           if (isSignupCallback && data.session) {
             setAuthBanner({
               type: 'success',
@@ -144,41 +295,79 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             })
           }
         }
-      })
-      .catch(() => {
+      } catch {
         if (!mounted) return
         setAuthBanner({
           type: 'error',
           message:
             'Could not verify your session right now. Please try logging in.',
         })
-      })
-      .finally(() => {
+      } finally {
         if (mounted) {
           setIsLoading(false)
         }
+      }
+    }
+
+    void bootstrapSession()
+
+    // Already-running native Android deep links & foreground session refresh
+    if (isNativePlatform()) {
+      void CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+        if (url) {
+          void processMobileAuthCallback(url)
+        }
+      }).then((handle) => {
+        removeUrlListener = () => {
+          void handle.remove()
+        }
       })
+
+      void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (!supabase) return
+        if (isActive) {
+          void supabase.auth.startAutoRefresh()
+        } else {
+          void supabase.auth.stopAutoRefresh()
+        }
+      }).then((handle) => {
+        removeStateListener = () => {
+          void handle.remove()
+        }
+      })
+    }
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return
+      const wasSignedIn = hadActiveSessionRef.current
       setSession(nextSession)
       setUser(nextSession?.user ?? null)
+      hadActiveSessionRef.current = Boolean(nextSession)
       setIsLoading(false)
 
       if (event === 'PASSWORD_RECOVERY') {
         setIsPasswordRecovery(true)
       } else if (event === 'SIGNED_OUT') {
         setIsPasswordRecovery(false)
+        if (wasSignedIn && !manualSignOutRef.current) {
+          setAuthBanner({
+            type: 'error',
+            message: 'Your session expired. Please log in again.',
+          })
+        }
+        manualSignOutRef.current = false
       }
     })
 
     return () => {
       mounted = false
       subscription.unsubscribe()
+      removeUrlListener?.()
+      removeStateListener?.()
     }
-  }, [])
+  }, [processMobileAuthCallback])
 
   const clearAuthBanner = useCallback(() => setAuthBanner(null), [])
   const clearPasswordRecovery = useCallback(
@@ -231,7 +420,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           data: {
             display_name: trimmedName,
           },
-          emailRedirectTo: `${window.location.origin}/login`,
+          emailRedirectTo: getAuthRedirectUrl('/login'),
         },
       })
 
@@ -264,8 +453,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async (): Promise<AuthResult> => {
     if (!supabase) return {}
+    manualSignOutRef.current = true
     const { error } = await supabase.auth.signOut()
     if (error) {
+      manualSignOutRef.current = false
       return toAuthErrorResult('signOut', error)
     }
     setIsPasswordRecovery(false)
@@ -282,7 +473,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         type: 'signup',
         email: email.trim(),
         options: {
-          emailRedirectTo: `${window.location.origin}/login`,
+          emailRedirectTo: getAuthRedirectUrl('/login'),
         },
       })
       if (error) {
@@ -302,7 +493,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { error } = await supabase.auth.resetPasswordForEmail(
         email.trim(),
         {
-          redirectTo: `${window.location.origin}/reset-password`,
+          redirectTo: getAuthRedirectUrl('/reset-password'),
         }
       )
       if (error) {

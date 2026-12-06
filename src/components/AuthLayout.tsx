@@ -15,7 +15,7 @@ export function AuthLayout({
   footer,
 }: AuthLayoutProps) {
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 via-slate-50 to-teal-50/40 px-4 py-8 sm:px-6 sm:py-12">
+    <div className="pt-safe pb-safe min-h-screen bg-gradient-to-b from-slate-50 via-slate-50 to-teal-50/40 px-4 py-8 sm:px-6 sm:py-12">
       <div className="mx-auto w-full max-w-md space-y-6">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center">

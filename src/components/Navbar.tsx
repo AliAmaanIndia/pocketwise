@@ -59,7 +59,7 @@ export function Navbar({
   return (
     <>
       {/* Top header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
+      <header className="pt-safe sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
           <button
             type="button"
@@ -145,7 +145,7 @@ export function Navbar({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur sm:hidden"
+        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur sm:hidden"
       >
         <div className="mx-auto grid max-w-md grid-cols-4 px-2 py-1.5">
           {NAV_ITEMS.map((item) => {

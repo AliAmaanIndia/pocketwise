@@ -19,6 +19,16 @@ pnpm-debug.log*
 .env.local
 .env.*.local
 
+# Android build outputs & signing credentials (never commit)
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+output/
+android/local.properties
+android/app/google-services.json
+
 # Editor & OS files
 .vscode/*
 !.vscode/extensions.json

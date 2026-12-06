@@ -70,6 +70,12 @@ const authAwareFetch: typeof fetch = async (input, init) => {
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl!, supabasePublishableKey!, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: 'pkce',
+      },
       global: {
         fetch: authAwareFetch,
       },

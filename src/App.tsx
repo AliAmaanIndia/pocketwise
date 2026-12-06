@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Loader2, Wallet, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  Wallet,
+  WifiOff,
+  X,
+} from 'lucide-react'
 import { BudgetEditModal } from './components/BudgetEditModal'
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal'
 import { EditExpenseModal } from './components/EditExpenseModal'
@@ -32,6 +39,11 @@ import {
 } from './utils/authRouting'
 import { calculateSummary } from './utils/calculations'
 import { formatINR } from './utils/format'
+import {
+  hideNativeSplashScreen,
+  initializeNativeAndroidUI,
+  registerAndroidBackButton,
+} from './utils/mobile'
 import { readLegacyLocalState } from './utils/storage'
 
 const DEFAULT_MONTHLY_BUDGET = 5000
@@ -103,8 +115,85 @@ export function App() {
     null
   )
   const [isLoggingOut, setIsLoggingOut] = useState(false)
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  )
 
   const fetchSeqRef = useRef(0)
+
+  // Configure native Android status bar & keyboard once on startup
+  useEffect(() => {
+    void initializeNativeAndroidUI()
+  }, [])
+
+  // Hide native Android splash screen once auth bootstrap finishes
+  useEffect(() => {
+    if (!isLoading) {
+      void hideNativeSplashScreen()
+    }
+  }, [isLoading])
+
+  // Track device network status for clear offline messaging
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false)
+    const handleOffline = () => setIsOffline(true)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  // Functional Android hardware/gesture Back button handling
+  useEffect(() => {
+    let cleanup: (() => void) | undefined
+    void registerAndroidBackButton(() => {
+      if (isLocalImportOpen) {
+        setIsLocalImportOpen(false)
+        return true
+      }
+      if (isBudgetModalOpen) {
+        setIsBudgetModalOpen(false)
+        return true
+      }
+      if (expenseToEdit) {
+        setExpenseToEdit(null)
+        return true
+      }
+      if (expenseToDelete) {
+        setExpenseToDelete(null)
+        return true
+      }
+      if (session) {
+        if (currentScreen !== 'dashboard') {
+          setCurrentScreen('dashboard')
+          pushPath(APP_SCREEN_PATHS.dashboard)
+          return true
+        }
+        return false
+      }
+      if (authScreen !== 'login') {
+        setAuthScreen('login')
+        pushPath(AUTH_SCREEN_PATHS.login)
+        return true
+      }
+      return false
+    }).then((fn) => {
+      cleanup = fn
+    })
+    return () => {
+      cleanup?.()
+    }
+  }, [
+    isLocalImportOpen,
+    isBudgetModalOpen,
+    expenseToEdit,
+    expenseToDelete,
+    session,
+    currentScreen,
+    authScreen,
+  ])
 
   const clearPrivateState = useCallback(() => {
     setExpenses([])
@@ -520,7 +609,7 @@ export function App() {
 
   // 5. Protected authenticated application screens (Supabase-backed)
   return (
-    <div className="min-h-screen bg-slate-50 pb-24 sm:pb-12">
+    <div className="pb-mobile-nav-safe min-h-screen bg-slate-50 sm:pb-12">
       <Navbar
         currentScreen={currentScreen}
         displayName={displayName}
@@ -530,6 +619,21 @@ export function App() {
       />
 
       <main className="mx-auto max-w-4xl px-4 pt-6 sm:px-6">
+        {isOffline && (
+          <div
+            role="alert"
+            className="mb-5 flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-950"
+          >
+            <WifiOff
+              className="h-4 w-4 shrink-0 text-amber-700"
+              aria-hidden="true"
+            />
+            <span>
+              You are offline. Reconnect to the internet to sync expenses,
+              budgets, and savings goals with Supabase.
+            </span>
+          </div>
+        )}
         {/* Success Confirmation Notification */}
         {toast && (
           <div

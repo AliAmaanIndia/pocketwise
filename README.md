@@ -1,71 +1,65 @@
-# PocketWise — Student Personal Finance Companion (v0)
+# PocketWise — Student Personal Finance Companion
 
-PocketWise is a mobile-first, student-friendly personal finance web app built with **React**, **Vite**, **TypeScript**, and **Tailwind CSS** for the YIIC Week 2 entrepreneurship assignment. It helps students aged 16–22 track small daily cash and UPI purchases, stay within their monthly pocket-money budget, and protect their monthly savings goal.
+PocketWise is a mobile-first personal finance web and Android app built with **React**, **Vite**, **TypeScript**, **Tailwind CSS**, **Supabase** (Auth + PostgreSQL with Row Level Security), and **Capacitor** for students aged 16–22.
 
-## Features (Three-Screen Flow)
+## Features
 
-1. **Dashboard**
-   - Shows **Monthly Budget**, **Total Spent**, **Remaining Balance**, and **Savings Goal** formatted in Indian Rupees (INR).
-   - Displays color-coded progress bars for budget usage and savings goal status.
-   - Loads visibly labeled **Demo Data** on first launch (`₹5,000` budget, `₹2,550` spent, `₹2,450` remaining, `₹1,000` savings goal; Food `₹1,100`, Travel `₹650`, Shopping `₹500`, Other `₹300`).
-   - Lets you edit your monthly budget and savings goal in a modal with validation.
-   - Includes a filterable **Expense History** right on the dashboard with delete confirmation.
-2. **Add Expense**
-   - Enter amount in INR (`₹`) with quick-add student chips (`+₹50`, `+₹100`, `+₹250`, `+₹500`).
-   - Choose a category (`Food`, `Travel`, `Shopping`, `Other`), date, and optional note.
-   - Validates positive amounts and required fields before saving.
-   - Provides **Back** and **Cancel** actions so there are no dead ends, and shows a confirmation toast on return to the Dashboard.
-3. **Spending Insights**
-   - Displays total spending, budget used percentage, and remaining balance.
-   - Renders an SVG donut chart and category breakdown bars.
-   - Generates **calculation-driven saving tips** based strictly on your real expense numbers (top category share, savings goal buffer, small-purchase impact, and budget pace).
+- **Student Authentication (Supabase Auth):** Login, Signup with email verification, Forgot Password, Reset Password, persistent sessions, session auto-refresh, protected routes, Profile display name editing, and secure Logout.
+- **Dashboard:** Monthly budget, total spent, remaining balance, savings goal, progress bars, category-filterable Expense History (add, edit, delete with confirmation), and optional one-time `localStorage` import with record preview and duplicate prevention.
+- **Add Expense:** INR input with quick-add student chips (`+₹50`, `+₹100`, `+₹250`, `+₹500`), categories (`Food`, `Travel`, `Shopping`, `Other`), date, optional note, validation, and duplicate-submission protection.
+- **Spending Insights:** Total spending, budget used percentage, SVG donut chart, category breakdown bars, and deterministic math-based saving tips.
+- **Android APK (Capacitor 8):** Bundled offline-launchable React app inside an installable Android APK (`com.pocketwise.app`) with custom PocketWise icons, splash screen, native status bar, hardware back-button support, keyboard handling, and deep-link authentication (`com.pocketwise.app://auth/callback`).
 
-## Data Storage Notice (Version 0)
+## Environment Variables
 
-PocketWise v0 stores all budget settings and expenses locally in your browser's `localStorage` (`pocketwise_v0_state`). Data persists across page refreshes on the same browser and device, without requiring any login, bank connection, UPI access, or paid cloud database.
+Create a local `.env.local` file (excluded from Git via `.gitignore`; see `.env.example`):
 
-## Tech Stack
+```env
+VITE_SUPABASE_URL=https://your-project-id.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=your-supabase-publishable-key
+```
 
-- **React 19** + **TypeScript**
-- **Vite 6**
-- **Tailwind CSS 4**
-- **Lucide React** icons
+> **Security:** Only client-safe public configuration belongs in `VITE_*` variables. Never put Supabase `service_role` keys, database passwords, or private AI API keys in `.env.local`, frontend code, or APK assets.
 
-## Local Setup & Running
+## Local Web Development
 
-### Prerequisites
-- [Node.js](https://nodejs.org/) (v18+ recommended) and `npm`
-
-### Install & Run Development Server
 ```bash
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` in your browser.
 
-### Build for Production
+Build for production:
+
 ```bash
 npm run build
 ```
-Preview the production build locally:
+
+## Android APK Build (Cloud via GitHub Actions — No Android Studio Needed)
+
+PocketWise compiles `PocketWise.apk` automatically in the cloud using `.github/workflows/build-android.yml` (`Build PocketWise Android APK`).
+
+### 1. Configure GitHub Repository Secrets
+In your GitHub repository → **Settings → Secrets and variables → Actions → New repository secret**, add:
+- `VITE_SUPABASE_URL` — your Supabase project HTTPS URL
+- `VITE_SUPABASE_PUBLISHABLE_KEY` — your Supabase public publishable key
+
+### 2. Configure Supabase Auth Redirect URLs
+In **Supabase Dashboard → Authentication → URL Configuration → Redirect URLs**, keep your web URLs and add the Android deep-link callback:
+- `com.pocketwise.app://auth/callback`
+- `https://pocketwise-mu-five.vercel.app/login`
+- `https://pocketwise-mu-five.vercel.app/reset-password`
+- `http://localhost:5173/login`
+- `http://localhost:5173/reset-password`
+
+### 3. Build & Download `PocketWise.apk`
+1. Push to `feature/android-apk` (or open **GitHub → Actions → Build PocketWise Android APK → Run workflow**).
+2. Wait for the workflow to succeed.
+3. Under **Artifacts**, download **`PocketWise-Android-APK`**, unzip it, and copy **`PocketWise.apk`** to your Android phone.
+4. On Android, tap `PocketWise.apk` and enable **Install unknown apps** for your browser/file manager if prompted, then tap **Install**.
+
+### Regenerating Icons or Syncing Capacitor Locally
 ```bash
-npm run preview
+npm run assets:android
+npm run build
+npm run cap:sync:android
 ```
-
-## Public Deployment (Free Static Hosting)
-
-Because PocketWise v0 is a client-side React + Vite app with no backend or API keys, you can deploy it for free on any static host:
-
-### Option 1: Vercel (Recommended)
-1. Push this folder to a GitHub repository.
-2. Go to [vercel.com](https://vercel.com), sign in with GitHub, and click **Add New → Project**.
-3. Import your repository. Vercel auto-detects Vite (`npm run build`, output directory `dist`).
-4. Click **Deploy** to get a live public HTTPS URL.
-
-### Option 2: Netlify
-1. Run `npm run build` locally (creates the `dist/` folder).
-2. Go to [app.netlify.com/drop](https://app.netlify.com/drop) and drag-and-drop the `dist/` folder — or connect your GitHub repo with build command `npm run build` and publish directory `dist`.
-
-### Option 3: GitHub Pages
-1. Push to GitHub and configure `base` in `vite.config.ts` to `'/<repo-name>/'`.
-2. Deploy the `dist/` folder via GitHub Actions (`actions/deploy-pages`).
