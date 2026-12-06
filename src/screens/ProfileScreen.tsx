@@ -18,8 +18,8 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react'
-import { getAllPipProviderStatuses } from '../ai/pipOrchestrator'
-import { PipPrivacyConsent, PipProviderStatus } from '../ai/types'
+import { PipPrivacyConsent } from '../ai/types'
+import { ModelManagerCard } from '../components/pip/ModelManagerCard'
 import { PipCharacter } from '../components/pip/PipCharacter'
 import { PlayButton, PlayCard } from '../components/ui/PlayUI'
 import { useAuth } from '../context/AuthContext'
@@ -85,14 +85,9 @@ export function ProfileScreen({
   const [isSendingReset, setIsSendingReset] = useState(false)
   const [resetCooldownSeconds, setResetCooldownSeconds] = useState(0)
   const [showLocalPreview, setShowLocalPreview] = useState(false)
-  const [providerStatuses, setProviderStatuses] = useState<PipProviderStatus[]>([])
 
   const resendingRef = useRef(false)
   const resetRef = useRef(false)
-
-  useEffect(() => {
-    void getAllPipProviderStatuses().then(setProviderStatuses)
-  }, [])
 
   useEffect(() => {
     if (resendCooldownSeconds <= 0) return
@@ -483,40 +478,10 @@ export function ProfileScreen({
           </button>
         </div>
 
-        {/* Honest Local AI Provider Diagnostics */}
-        {providerStatuses.length > 0 && (
-          <div className="mt-4 space-y-2 border-t border-[#EEF2EB] pt-4">
-            <p className="font-display text-xs font-bold uppercase tracking-wide text-[#4D6357]">
-              Local AI Runtime Compatibility
-            </p>
-            {providerStatuses.map((status) => (
-              <div
-                key={status.id}
-                className="rounded-2xl border border-[#E3EBDF] bg-[#FFF9F0] p-3 text-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display font-bold text-[#263B30]">
-                    {status.label}
-                  </span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                      status.available
-                        ? 'bg-[#B9EBC5] text-[#07381E]'
-                        : 'bg-[#E7E2D9] text-[#4D6357]'
-                    }`}
-                  >
-                    {status.available ? 'Active' : 'Unavailable'}
-                  </span>
-                </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-[#4D6357]">
-                  {status.available
-                    ? status.description
-                    : status.reasonUnavailable ?? status.description}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
+        {/* On-Device AI Model Manager (Voluntary Downloads & Compatibility) */}
+        <div className="mt-4 border-t border-[#EEF2EB] pt-4">
+          <ModelManagerCard />
+        </div>
       </PlayCard>
 
       {/* Supabase Cloud Summary */}
@@ -669,7 +634,7 @@ export function ProfileScreen({
           <span>Protected by Supabase Auth &amp; Row Level Security.</span>
         </div>
         <span className="font-display font-semibold text-[#263B30]">
-          PocketWise Play v1.1.0
+          PocketWise Play v1.2.0 (Experimental AI RC)
         </span>
       </div>
     </div>

@@ -1,66 +1,70 @@
-# Pip AI Architecture (`PIP_AI_ARCHITECTURE.md`)
+# Pip AI Architecture — PocketWise `v1.2.0` (Experimental AI Release Candidate)
 
-**Version:** `1.1.0`  
-**Core Principle:** Privacy-first, locally executed, math-verified, and strictly honest about model capabilities.
+**Version:** `1.2.0` (`versionCode 5`, branch `feature/pip-intelligence`)  
+**Native Runtime:** Google LiteRT-LM Android SDK (`com.google.ai.edge.litertlm:litertlm-android:0.18.1`, Kotlin `2.4.10`)  
+**Core Principle:** Privacy-first local execution, verified deterministic financial math, explicit opt-in context, and transparent fallback labeling.
 
 ---
 
-## 1. Layered Architecture
+## 1. End-to-End Architecture
 
 ```
-User Input (AskPipScreen)
+User Input (AskPipScreen — English, Hindi, Hinglish, typos)
    │
    ▼
-[1] Safety & Prompt-Injection Guard (src/ai/responseValidator.ts)
-    • Blocks prompt override attempts, SQL/code injection, credential leaks, licensed advice
+[1] Safety, Credential, Licensed-Advice & Prompt-Injection Guard
+    (src/ai/responseValidator.ts)
+    • Blocks prompt overrides, SQL/HTML injection, cross-account requests,
+      UPI PIN/OTP/password sharing, gambling, and speculative investment picks
    │
    ▼
-[2] Opt-In Privacy Context Filter (src/ai/privacyContext.ts)
-    • Defaults ALL 3 toggles to OFF (0 financial data shared)
-    • Strips userId, email, display name, and raw transaction notes
+[2] Structured Multi-Turn Conversation Memory & NLU
+    (src/ai/conversationMemory.ts)
+    • Extracts & remembers availableFunds, upcomingEssentials, essentialLabel,
+      purchasePrice, savingsTarget, currentSaved, timeframe, incomeTiming,
+      language (en/hi/hinglish), askedQuestions (zero repeated questions),
+      and detects contradictory updates calmly
    │
    ▼
-[3] Provider Orchestrator (src/ai/pipOrchestrator.ts)
-    ├── Deterministic Guided Assistant (src/ai/providers/deterministicProvider.ts)  [ACTIVE DEFAULT]
-    ├── Android On-Device LLM Adapter (src/ai/providers/androidLocalProvider.ts)  [HONEST UNAVAILABLE]
-    └── Dev-Only Local Ollama Adapter (src/ai/providers/ollamaProvider.ts)        [DEV WEB ONLY]
+[3] Controlled, Consent-Gated Financial Tool Layer
+    (src/ai/tools/financialTools.ts -> src/engine/financialEngine.ts)
+    • Allowlisted tools ONLY:
+      getBudgetSummary, getSpendingSummary, getSavingsGoalSummary (consent-gated)
+      calculateAffordability, calculateSpendSaveAllocation, calculateSavingsPlan,
+      compareBudgetScenarios, calculateRemainingBudget (integer-paise pure math)
+    • Zero DB credentials, zero direct DB writes, zero arbitrary code execution
    │
    ▼
-[4] Deterministic Financial Engine (src/engine/financialEngine.ts)
-    • Integer-paise exact math (conservation invariant on splits & allocations)
-    • Never fabricates balances or income; returns explicit clarification states
+[4] Hybrid Execution Orchestrator (src/ai/pipOrchestrator.ts)
+    ├── Android On-Device LiteRT-LM Engine (PipLocalLlmPlugin.kt) [WHEN INSTALLED]
+    │     • Real token streaming via Capacitor events (llmToken / llmComplete / llmError)
+    │     • Grounded with verified engine facts + compact memory + opted-in context
+    │     • GPU with automatic CPU fallback, timeout watchdog, AbortController cancel
+    │     • Memory pressure reclamation (ComponentCallbacks2 onLowMemory / onTrimMemory)
+    ├── Local Dev Ollama Provider (ollamaProvider.ts) [DEV WEB ONLY, OFF IN PROD/APK]
+    └── Guided Financial Assistant (deterministicProvider.ts) [ALWAYS-ON FALLBACK]
+          • Used automatically when model is not downloaded, device unsupported,
+            downloading, low memory, or inference fails
+          • Explicitly labeled "Fallback Mode — Guided Financial Assistant (Deterministic)"
    │
    ▼
 [5] Structured Response Allowlist Validator (src/ai/responseValidator.ts)
-    • Validates against 11 allowlisted block types only
-    • Re-validates slider/budget math and strips unsafe HTML/JS/SQL
-   │
-   ▼
-[6] Account-Isolated In-Memory Store (src/ai/conversationStore.ts)
-    • Keyed by userId, NEVER written to plaintext localStorage
-    • Wiped immediately on logout or account switch
+    • Merges streamed LLM conversational prose with verified interactive cards
+      (spend_save_slider, monetary_comparison, budget_breakdown, proposed_plan)
+    • Any cloud budget/goal change requires separate explicit user confirmation
 ```
 
 ---
 
-## 2. Allowlisted Structured UI Blocks (`src/ai/types.ts`)
+## 2. Native Android Capacitor Plugin (`PipLocalLlmPlugin.kt`)
 
-1. `text` — Plain conversational guidance
-2. `clarifying_question` — Focused 1–2 question follow-up when required numbers are missing
-3. `single_choice` — Tappable quick-reply pills
-4. `monetary_comparison` — Before/after rupee comparison tiles
-5. `spend_save_slider` — Live interactive Decision Simulator slider backed by `calculateSpendSaveSplit`
-6. `budget_breakdown` — Conserved 50/30/20 allocation view backed by `calculateBudgetAllocation`
-7. `savings_progress` — Goal progress & ceiling-safe periodic savings pace
-8. `calculation_result` — Structured verdict (`positive`, `caution`, `warning`, `neutral`) with tabular metrics
-9. `proposed_plan` — Draft plan with **Save Draft** and explicit-confirmation **Apply to My Account**
-10. `missing_info_warning` — Transparent notice when required numbers are absent
-11. `privacy_notice` — Transparent opt-in privacy explanation & credential safety reminder
+Registered in `MainActivity.java` and bridged via `src/ai/native/pipLocalLlmBridge.ts`:
 
----
-
-## 3. Provider Honesty & Future Android On-Device LLM Path
-
-- **Active in v1.1.0 Web & Android APK:** `Guided Financial Assistant (Deterministic)`. It is explicitly labeled as deterministic in the UI (`AskPipScreen` and `ProfileScreen`) and never marketed as a generative LLM.
-- **No External Cloud AI:** Private financial conversations are never sent to external cloud LLM APIs.
-- **Android On-Device LLM Path (`androidLocalProvider.ts`):** Designed for a future Capacitor native plugin integrating Google **LiteRT-LM** (formerly MediaPipe LLM Inference) with a user-initiated download of a quantized small model (e.g., **Gemma 3 1B INT4**, ~550–700 MB) stored in app-private storage (`filesDir`) on devices with ≥6 GB RAM. Multi-GB model weights are never bundled inside `PocketWise.apk`.
+- **Device Capability Checks:** Inspects `ActivityManager.MemoryInfo` (total/available RAM + `lowMemory`), `StatFs` free private storage, 64-bit `arm64-v8a` ABI, and Android API level (`>= 26`).
+- **Voluntary Model Manager (`ModelManagerCard.tsx`):**
+  - Displays curated ungated Apache 2.0 `.litertlm` models (`Qwen 3.5 0.8B`, `Qwen 2.5 1.5B`, `Gemma 4 E2B IT`) with exact byte sizes, RAM/storage requirements, download progress, pause/resume (`HTTP Range`), cancel, and removal.
+  - Strict HTTPS allowlist (`https://huggingface.co/litert-community/*.litertlm`) and streaming **SHA-256 verification** before atomic rename into app-private `context.filesDir/pip_models/`.
+  - Multi-GB model weights are **never** bundled into `PocketWise.apk` and **never** downloaded silently without explicit user confirmation.
+- **Session & Storage Isolation (`conversationStore.ts`):**
+  - Supports multiple named conversation threads per authenticated Supabase `userId` (create, switch, delete individual conversation, clear all).
+  - Retained in session-only memory (no plaintext web `localStorage` persistence; Android Keystore encrypted persistence is deferred until physical hardware verification can be run). Wiped + native model unloaded on logout/account switch.

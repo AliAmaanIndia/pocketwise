@@ -38,6 +38,11 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Optional OpenCL libraries for LiteRT-LM GPU acceleration (CPU fallback always available) -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-car.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
     </application>
 
     <!-- Minimal required permission: HTTPS access for Supabase Auth & Cloud Sync -->

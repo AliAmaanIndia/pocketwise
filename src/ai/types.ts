@@ -1,4 +1,5 @@
 import { PipExpression } from '../components/pip/PipCharacter'
+import { ConversationMemoryState } from './conversationMemory'
 
 export type PipStarterId =
   | 'afford'
@@ -149,11 +150,23 @@ export type PipResponseBlock =
   | PipMissingInfoWarningBlock
   | PipPrivacyNoticeBlock
 
+export interface PipResponseMetrics {
+  latencyMs: number
+  ttftMs?: number
+  usedLiveLlm: boolean
+  modelId?: string
+  backend?: string
+  toolsUsed?: string[]
+  fallbackReason?: string
+}
+
 export interface PipStructuredResponse {
   expression: PipExpression
   blocks: PipResponseBlock[]
   providerLabel: string
   honestKind: PipProviderKind
+  updatedMemory?: ConversationMemoryState
+  metrics?: PipResponseMetrics
 }
 
 export interface PipMessage {
@@ -239,5 +252,6 @@ export interface PipRequest {
   userMessage: string
   starterId?: PipStarterId
   history: PipMessage[]
+  memory?: ConversationMemoryState
   sharedContext: PipSharedContext
 }

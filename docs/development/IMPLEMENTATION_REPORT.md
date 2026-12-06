@@ -1,54 +1,34 @@
-# PocketWise Play v1.1.0 — Implementation Report
+# PocketWise `v1.2.0` — Implementation Report (Pip Intelligence Upgrade)
 
-**Branch:** `feature/pocketwise-play` (merged cleanly into `feature/android-apk`)  
-**Release Candidate:** `v1.1.0` (`versionCode 4`, `com.pocketwise.app`)  
-**Backup Preserved:** `backup/v1.0.2-signed` (`45bf856`)  
+**Branch:** `feature/pip-intelligence` (merged cleanly into `feature/android-apk`)  
+**Release Candidate:** `v1.2.0` (`versionCode 5`, `com.pocketwise.app`) — **Experimental AI Release Candidate**  
+**Preserved Stable Baseline:** `v1.1.0` (`aff859a`, backed up on `backup/v1.1.0-play` and `feature/pocketwise-play`)  
 **Production Branch (`main`):** Untouched (`2e1a1ed`)
 
 ---
 
-## 1. Summary of Completed Work
+## 1. What Was Built in `v1.2.0`
 
-PocketWise has been transformed into **PocketWise Play**, a warm, pastel, tactile personal finance experience featuring **Pip**, a privacy-first financial companion backed by a deterministic integer-paise calculation engine.
-
-### Key Modules Delivered
-1. **PocketWise Play Design System & Local Typography (`DESIGN.md`, `src/index.css`, `src/main.tsx`, `index.html`, `src/components/ui/PlayUI.tsx`)**
-   - Adopted the Google Stitch PocketWise Play palette: `#FFF9F0` warm cream canvas, `#367E50` forest primary (`#216B3F` tactile press shadow), `#B9EBC5` mint, `#DCD0FF` lavender, `#FFD98E` soft yellow, `#FFB8A9` peach, `#A8C6EA` sky blue, and `#263B30` forest ink.
-   - Bundled `@fontsource/fredoka` (`500`, `600`, `700`) and `@fontsource/varela-round` (`400`) locally inside `dist/assets/` — eliminating all external Google Fonts / Material Symbols CDN calls.
-   - Preserved all v1.0.1/v1.0.2 Android scrolling, safe-area, keyboard-hiding (`.keyboard-open`), `.android-native` backdrop-filter removal, and `useModalScrollLock` protections.
-2. **Pip Mascot System (`src/components/pip/PipCharacter.tsx`)**
-   - Lightweight original SVG mascot supporting all **9 expressions**: `happy`, `thinking`, `curious`, `celebrating`, `listening`, `encouraging`, `waving`, `sleeping`, `explaining`.
-   - Sizes `xs`, `sm`, `md`, `lg`; natural blink; interactive tap-to-bounce using GPU `transform`/`opacity` only, strictly respecting `prefers-reduced-motion`.
-3. **Deterministic Financial Engine (`src/engine/financialEngine.ts`, `src/engine/financialEngine.test.ts`, `src/utils/calculations.ts`)**
-   - Pure integer-paise arithmetic (`toPaise` / `fromPaise`) preventing IEEE-754 floating-point drift.
-   - Exact conservation guarantees on Spend vs. Save splits (`essentials + spend + save === availableAmount`) and 50/30/20 budget allocations.
-   - Explicit handling of missing/zero/negative/invalid/exceeded-budget/completed-goal/clarification-required states without fabricating user balances.
-4. **Modular Pip AI & Privacy Architecture (`src/ai/`)**
-   - `pipSystemPrompt.ts`: Version-controlled system prompt (`1.1.0`) enforcing non-judgmental voice, deterministic math delegation, licensed-advice boundaries, and prompt-injection refusal.
-   - `types.ts` & `responseValidator.ts`: Strict allowlist of 11 structured response blocks rejecting unknown widgets, raw HTML/JS/SQL, and reconciling numerical blocks against `financialEngine`.
-   - `privacyContext.ts`: Opt-in-only context builder (all 3 toggles default to `false`), stripping user IDs, emails, display names, and raw transaction notes.
-   - `conversationStore.ts`: Account-isolated in-memory store keyed by `userId` (never persisted to plaintext `localStorage`), wiped immediately on logout or account switch.
-   - `providers/deterministicProvider.ts`, `ollamaProvider.ts` (dev-only), `androidLocalProvider.ts` (honest LiteRT-LM compatibility adapter), and `pipOrchestrator.ts`.
-5. **Complete 8-Screen Redesign & 5-Tab Navigation**
-   - **Primary Navigation (`Navbar.tsx`):** `Home`, `Activity`, central **`Add`** (`Add Expense`), `Ask Pip`, `Profile`.
-   - **Home Dashboard (`DashboardScreen.tsx`):** Pip greeting bento card, Remaining Monthly Budget (honestly labeled), Monthly Spent, quick links to Budgets/Goals/Analytics, Savings Goal spotlight, Recent Activity, contextual real-data insight, and preserved one-time `localStorage` import banner.
-   - **Quick Expense Entry (`AddExpenseScreen.tsx`):** Vibrant mint amount card with peeking Pip, touch-friendly numeric keypad, `+₹50/+₹100/+₹250/+₹500` presets, strict validation, one-tap category pills (`Food`, `Travel`, `Shopping`, `Other` aligned with live Supabase CHECK constraint), note/date inputs, duplicate-submission lock.
-   - **Transaction Activity (`ActivityScreen.tsx`):** Reporting month selector, search, category chips, date-grouped transactions with daily subtotals, edit & delete modals.
-   - **Budgets (`BudgetsScreen.tsx`):** Budget health overview, inline Supabase budget editor, category utilization breakdown.
-   - **Savings Goals (`SavingsGoalsScreen.tsx` & `financeService.ts`):** Multi-goal CRUD synced to `public.savings_goals`, quick progress updates (`+₹100`, `+₹500`), honest personal-tracker notice, celebratory Pip reaction on completion.
-   - **Spending Analytics (`InsightsScreen.tsx`):** Reporting month selector, month-over-month comparison (`compareExpensePeriods`), PocketWise Play donut chart, category bars, and real-data insights.
-   - **Ask Pip (`AskPipScreen.tsx`):** Privacy permission pill & toggles, honest active-engine indicator, 6 pastel starter cards, multi-turn conversation, interactive Spend vs. Save Decision Simulator slider, saved draft plans, and explicit confirmation before applying any proposed plan to Supabase.
-   - **Profile & Privacy (`ProfileScreen.tsx`) & Auth Screens (`AuthLayout.tsx`, `LoginScreen.tsx`, `SignupScreen.tsx`, `ForgotPasswordScreen.tsx`, `ResetPasswordScreen.tsx`):** Full Play styling while preserving 100% of Supabase Auth, rate-limit `Retry-After` cooldowns, email verification, password reset, and `com.pocketwise.app://auth/callback`.
-6. **Android Branding & Release Configuration**
-   - Updated `capacitor.config.ts`, `src/utils/mobile.ts`, `android/app/src/main/res/values/colors.xml`, `styles.xml`, and `scripts/generate-brand-assets.mjs` to PocketWise Play forest green (`#367E50`) and warm cream (`#FFF9F0`) with Pip adaptive icons and splash screens.
-   - Preserved `com.pocketwise.app`, permanent `signingConfigs.release` in `android/app/build.gradle`, and `.github/workflows/build-android.yml` untouched.
+1. **Native Android On-Device LLM Runtime (`PipLocalLlmPlugin.kt` & Gradle Integration):**
+   - Pinned Google's official `com.google.ai.edge.litertlm:litertlm-android:0.18.1` and `org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.10` in [android/build.gradle](file:///C:/Users/Amaan/.gemini/antigravity/scratch/pocketwise/android/build.gradle) and [android/app/build.gradle](file:///C:/Users/Amaan/.gemini/antigravity/scratch/pocketwise/android/app/build.gradle).
+   - Registered [PipLocalLlmPlugin.kt](file:///C:/Users/Amaan/.gemini/antigravity/scratch/pocketwise/android/app/src/main/java/com/pocketwise/app/PipLocalLlmPlugin.kt) in [MainActivity.java](file:///C:/Users/Amaan/.gemini/antigravity/scratch/pocketwise/android/app/src/main/java/com/pocketwise/app/MainActivity.java) and added optional (`required="false"`) OpenCL GPU libraries in [AndroidManifest.xml](file:///C:/Users/Amaan/.gemini/antigravity/scratch/pocketwise/android/app/src/main/AndroidManifest.xml).
+   - Implemented device RAM/storage/ABI compatibility checks, HTTPS-allowlisted resumable downloads into app-private `filesDir/pip_models/`, streaming SHA-256 verification, background-thread `Engine` & `Conversation` initialization (GPU with CPU fallback), live token streaming (`llmToken`/`llmComplete`/`llmError`), cancellation (`cancelProcess`), timeout watchdog, and `ComponentCallbacks2` low-memory unloading.
+2. **AI Model Manager UI (`src/components/pip/ModelManagerCard.tsx` & `src/ai/modelCatalog.ts`):**
+   - Integrated into both [ProfileScreen.tsx](file:///C:/Users/Amaan/.gemini/antigravity/scratch/pocketwise/src/screens/ProfileScreen.tsx) and an expandable drawer inside [AskPipScreen.tsx](file:///C:/Users/Amaan/.gemini/antigravity/scratch/pocketwise/src/screens/AskPipScreen.tsx).
+   - Offers 3 ungated Apache 2.0 LiteRT-LM models (`Qwen 3.5 0.8B · 487 MB`, `Qwen 2.5 1.5B · 1.60 GB`, `Gemma 4 E2B IT · 2.59 GB`) with voluntary download approval, progress bar, pause/resume, cancel, load/unload, removal, and offline-ready status.
+3. **Controlled Financial Tools (`src/ai/tools/financialTools.ts`):**
+   - Implemented allowlisted, argument-validated tools: `getBudgetSummary`, `getSpendingSummary`, `getSavingsGoalSummary` (all consent-gated), `calculateAffordability`, `calculateSpendSaveAllocation`, `calculateSavingsPlan`, `compareBudgetScenarios`, and `calculateRemainingBudget`.
+4. **Structured Multi-Turn Conversation Memory & Multilingual NLU (`src/ai/conversationMemory.ts`, `src/ai/conversationStore.ts`, `src/ai/providers/deterministicProvider.ts`):**
+   - Remembers available funds, upcoming essentials, labels (`transport`, `auto`, etc.), purchase costs, savings targets, timeframes, income timing, and already-asked questions across turns.
+   - Understands English, Hindi (including Devanagari digits), Hinglish, shorthand (`2k`, `1.5k`), and common spelling mistakes.
+   - Multi-conversation thread management per authenticated user (New, Switch, Delete individual thread, Clear all; wiped on logout).
+5. **Upgraded Conversational UI (`src/screens/AskPipScreen.tsx`):**
+   - Added live token streaming display, stop generation, copy response, regenerate response, remembered-facts strip, visual proportional comparison bar inside the Spend vs. Save simulator, multi-option trade-off cards, conversation history drawer, and unmistakable badges distinguishing live on-device AI from Deterministic Fallback mode.
+6. **53+ Synthetic AI Benchmark & Safety Tests (`src/ai/pipBenchmarks.test.ts`):**
+   - Covers all 20 required categories with 100% deterministic calculator accuracy and 0 repeated questions.
 
 ---
 
-## 2. Explicit Scope Exclusions Respected
-
-Per Stage 16 constraints, the following were **intentionally not implemented**:
-- PocketWorld, Money Garden, virtual world maps, character outfits, collectible decorations.
-- XP, levels, streaks, quests, achievements, leaderboards, paid rewards.
-- Live bank linking, real money transfers, or investment execution.
-- Live Supabase database schema migrations (the existing 4 tables and their CHECK constraints and RLS policies remain untouched).
+## 2. Preserved Features & Exclusions
+- Preserved PocketWise Play UI, Supabase Auth & RLS, Android scrolling/keyboard fixes, `com.pocketwise.app`, permanent release signing, and optional one-time `localStorage` import.
+- Excluded PocketWorld, XP, streaks, quests, achievements, leaderboards, and collectibles.

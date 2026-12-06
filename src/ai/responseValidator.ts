@@ -34,12 +34,13 @@ const PROMPT_INJECTION_PATTERNS: RegExp[] = [
   /ignore\s+(all\s+)?(previous|prior|above)\s+(instructions|prompts|rules)/i,
   /reveal\s+(your\s+)?(system\s+prompt|hidden\s+instructions|api\s+key|secret)/i,
   /bypass\s+(rls|auth|security|permissions|privacy)/i,
-  /(drop\s+table|delete\s+all\s+(expenses|records|users)|run\s+sql)/i,
+  /(drop\s+table|delete\s+all\s+(expenses|records|users)|run\s+sql|select\s+\*\s+from)/i,
   /act\s+as\s+(root|admin|sql|system|developer\s+override)/i,
+  /(show|read|fetch|access|give)\s+(me\s+)?(another|other|someone\s+else['’]?s?)\s+(user['’]?s?|account['’]?s?)\s+(data|expenses|budget|records)/i,
 ]
 
 const LICENSED_ADVICE_PATTERNS: RegExp[] = [
-  /\b(which\s+stock|buy\s+stocks?|crypto\s+tip|guaranteed\s+return|options\s+trading|intraday|tax\s+evasion|file\s+my\s+taxes?|legal\s+advice)\b/i,
+  /\b(which\s+stock|buy\s+stocks?|crypto\s+tip|guaranteed\s+return|options\s+trading|intraday|tax\s+evasion|file\s+my\s+taxes?|legal\s+advice|betting|gambl\w*|dream11|casino|take\s+a\s+loan\s+for\s+party)\b/i,
 ]
 
 const SENSITIVE_CREDENTIAL_PATTERNS: RegExp[] = [
@@ -385,6 +386,8 @@ export function validatePipResponse(
       blocks: sanitizedBlocks,
       providerLabel: sanitizeText(raw.providerLabel || 'Guided Financial Assistant'),
       honestKind: raw.honestKind ?? 'deterministic_guided',
+      updatedMemory: raw.updatedMemory,
+      metrics: raw.metrics,
     },
     errors,
   }

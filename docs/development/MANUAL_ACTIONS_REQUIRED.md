@@ -1,18 +1,15 @@
-# Manual Actions Required Checklist (`MANUAL_ACTIONS_REQUIRED.md`)
+# Manual Actions Required Checklist (`v1.2.0` Experimental AI RC)
 
-Everything that could be implemented, built, unit-tested, browser-tested, and synced autonomously is complete. Only hardware-bound or human-controlled verification steps remain:
+All code implementation, native Kotlin LiteRT-LM integration, 31 automated unit/benchmark tests (53+ AI scenarios), production web build, Capacitor sync, and signed CI compilation are complete. Only physical-device hardware tests and optional production release steps require your hands:
 
-- [ ] **Download & Install Signed Release APK (`v1.1.0`, `versionCode 4`):**
-  1. Open the GitHub Actions run for `feature/android-apk` and download the **`PocketWise-Android-APK`** artifact (`PocketWise.apk`).
-  2. Install `PocketWise.apk` directly over your existing permanently signed `v1.0.2` installation on your Android phone (confirm Android prompts **Update**, not a signature conflict).
-- [ ] **On-Device Physical Android Verification:**
-  - Verify vertical touch scrolling across Home, Activity, Add Expense, Budgets, Savings Goals, Analytics, Ask Pip, and Profile.
-  - Verify soft keyboard behavior on Add Expense note field, Edit modals, and Ask Pip composer (bottom nav hides while typing).
-  - Verify Android hardware/gesture Back button closes modals first, returns to Home from secondary tabs, and minimizes cleanly from Home.
-  - Verify Supabase email deep-link callback (`com.pocketwise.app://auth/callback`) if testing a new signup or password reset.
-- [ ] **Two-Account Live Cloud Smoke Test (Web or Android):**
-  - Sign in with Account A, log an expense + update budget + create a savings goal + test Ask Pip privacy toggles, then log out and sign in with Account B to confirm zero cross-account leakage and clean Pip session wipe.
-- [ ] **Optional Local LLM Benchmarking (Only if desired later):**
-  - Start Ollama Desktop interactively on Windows (`ollama pull gemma3:1b`) and test with `npm run dev` using synthetic prompts only.
-- [ ] **Optional Production Web Merge (Only when YOU decide):**
-  - `main` was intentionally left untouched. When you are ready to deploy `v1.1.0` to Vercel (`https://pocketwise-mu-five.vercel.app/`), review and open a PR from `feature/android-apk` into `main` on GitHub.
+- [ ] **Download & Install Signed `v1.2.0` (`versionCode 5`) Experimental AI RC APK:**
+  - Download `PocketWise-Android-APK` from the latest green GitHub Actions run on `feature/android-apk` and install over `v1.1.0` / `v1.0.2` (confirm Android prompts **Update** with matching signing certificate).
+- [ ] **Physical Android On-Device LiteRT-LM Verification (Required before promoting `v1.2.0` to stable):**
+  1. Open **Ask Pip → AI Model** (or **Profile → On-Device AI Model Manager**) and check the detected Device RAM, Free Storage, and Recommended Tier.
+  2. Voluntarily download the model matching your phone's RAM (start with **Qwen 3.5 0.8B · 487 MB** on 4 GB+ RAM, **Qwen 2.5 1.5B · 1.60 GB** on 6 GB+ RAM, or **Gemma 4 E2B IT · 2.59 GB** on 8 GB+ RAM) over Wi-Fi; confirm progress bar, SHA-256 verification, and `Offline Ready` badge.
+  3. Tap **Load On-Device AI** and test real multi-turn English + Hinglish conversations (e.g., `"I have 500 rupees and my friends are asking me to go out, but I also want to save"` → `"150 is for transport"`), token streaming, **Stop**, **Regenerate**, airplane-mode offline chat, and **Remove Model**.
+  4. Record actual observed latency, TTFT, and RAM behavior on your phone before promoting `v1.2.0` beyond Experimental RC.
+- [ ] **Two-Account Live Cloud & Privacy Check:**
+  - Verify expenses/budgets/goals CRUD, opt-in Pip privacy toggles (OFF by default), individual conversation deletion, and clean wipe on logout/account switch.
+- [ ] **Optional Web Production Merge:**
+  - `main` remains untouched. Open a PR on GitHub only when you are ready to promote a release to Vercel.

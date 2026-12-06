@@ -1,31 +1,22 @@
-# PocketWise Play — Release Notes (`v1.1.0`)
+# PocketWise Play — Release Notes (`v1.2.0` — Experimental AI Release Candidate)
 
-**Version:** `v1.1.0`  
-**Android `versionCode`:** `4` (upgrades cleanly over permanently signed `v1.0.2` / `versionCode 3`)  
-**Application ID:** `com.pocketwise.app`
+**Version:** `v1.2.0` (`versionCode 5`)  
+**Application ID:** `com.pocketwise.app` (permanently signed upgrade over `v1.1.0` / `v1.0.2`)  
+**Release Status:** **Experimental AI Release Candidate** — native LiteRT-LM on-device inference compiles cleanly in CI and awaits real physical Android hardware testing before promotion to stable.
 
 ---
 
-## What's New in PocketWise Play v1.1.0
+## What's New in `v1.2.0`
 
-### 1. PocketWise Play Visual Redesign
-- Warm cream (`#FFF9F0`), pastel bento cards (`Mint`, `Lavender`, `Soft Yellow`, `Peach`, `Sky Blue`), forest-green (`#367E50`) tactile buttons, and locally bundled `Fredoka` + `Varela Round` typography (zero external font CDN requests).
-- Updated Android adaptive launcher icon, splash screen, status bar, and navigation bar to match PocketWise Play.
+### 1. Native Android On-Device AI Runtime (Google LiteRT-LM)
+- Added `PipLocalLlmPlugin.kt` using pinned `com.google.ai.edge.litertlm:litertlm-android:0.18.1` with background-thread loading, GPU-with-CPU fallback, live token streaming, cancellation, timeout watchdog, and low-memory lifecycle cleanup.
+- Added the **AI Model Manager** inside both **Profile** and **Ask Pip** with voluntary downloads, resumable progress, SHA-256 integrity verification, offline-ready status, and safe model removal for 3 ungated Apache 2.0 models (`Qwen 3.5 0.8B · 487 MB`, `Qwen 2.5 1.5B · 1.60 GB`, `Gemma 4 E2B IT · 2.59 GB`).
 
-### 2. Meet Pip — Your Financial Companion
-- Original lightweight vector mascot with **9 interactive expressions** (`happy`, `thinking`, `curious`, `celebrating`, `listening`, `encouraging`, `waving`, `sleeping`, `explaining`) and reduced-motion support.
-- New **Ask Pip** tab featuring:
-  - 6 quick-start decision cards (`Can I afford it?`, `Spend or save?`, `Reach my savings goal`, `Understand my spending`, `Build a budget`, `Just talk`).
-  - Interactive **Spend vs. Save Decision Simulator** slider with exact rupee conservation.
-  - Draft plan saving and explicit-confirmation **Apply to My Account** for monthly budgets and savings goals.
-  - Strict opt-in privacy controls (0 financial data shared by default) and 100% local execution.
+### 2. Smarter Multi-Turn Pip with Controlled Financial Tools
+- Pip now maintains structured conversation memory (available funds, essentials, goals, timeframes, income timing, and asked questions) so it remembers facts across turns without repeating answered questions.
+- Understands natural English, Hindi, Hinglish, shorthand (`2k`), and common spelling mistakes.
+- Runs 8 restricted, typed, consent-gated financial tools backed by PocketWise's integer-paise `financialEngine.ts`.
 
-### 3. Upgraded Core Money Workflows
-- **5-Tab Mobile Navigation:** `Home`, `Activity`, central **`Add`**, `Ask Pip`, and `Profile`.
-- **Quick Expense Entry:** Vibrant mint amount card, custom touch keypad, quick preset chips (`+₹50`, `+₹100`, `+₹250`, `+₹500`), one-tap category pills, and duplicate-save protection.
-- **Transaction Activity:** Search, category filters, reporting month selector, and date-grouped history.
-- **Budgets & Savings Goals:** Dedicated Monthly Budget manager and multi-goal Savings Goals screen with quick `+₹100` / `+₹500` progress tracking.
-- **Spending Analytics:** Reporting month selector, month-over-month comparison, updated pastel donut chart, and real-data insights.
-
-### 4. Preserved Security & Reliability
-- 100% of existing Supabase Auth, Row Level Security (`401 / 42501` anonymous denial), Android deep links (`com.pocketwise.app://auth/callback`), Android scrolling fixes, one-time `localStorage` import with ownership confirmation, and permanent Android APK signing are preserved.
+### 3. Upgraded Conversational Interface & Honest Fallback
+- Added streaming display, Stop generation, Copy response, Regenerate response, Remembered Facts chips, Multi-Conversation History switcher (create/switch/delete individual chats), and visual proportional comparison bars.
+- Unmistakable mode badge distinguishes **Generative On-Device AI (LiteRT-LM)** from **Fallback Mode — Guided Financial Assistant (Deterministic)**.

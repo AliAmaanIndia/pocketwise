@@ -7,14 +7,23 @@ import {
   X,
 } from 'lucide-react'
 import {
+  ConversationMemoryState,
+  createEmptyMemory,
+} from './ai/conversationMemory'
+import {
   clearAllPipSessions,
   clearUserPipHistory,
+  createNewPipThread,
   deletePipPlan,
+  deletePipThread,
   getPipSessionState,
+  PipConversationThread,
   savePipPlan,
+  selectPipThread,
   setPipConsent,
   setPipMessages,
 } from './ai/conversationStore'
+import { unloadAndroidModel } from './ai/providers/androidLocalProvider'
 import {
   DEFAULT_PRIVACY_CONSENT,
   PipMessage,
@@ -109,7 +118,12 @@ export function App() {
   const [dataError, setDataError] = useState<string | null>(null)
 
   // Account-isolated in-memory Pip state (never persisted to plaintext localStorage)
+  const [pipThreads, setPipThreadsState] = useState<PipConversationThread[]>([])
+  const [pipActiveThreadId, setPipActiveThreadId] = useState<string>('')
   const [pipMessages, setPipMessagesState] = useState<PipMessage[]>([])
+  const [pipMemory, setPipMemoryState] = useState<ConversationMemoryState>(() =>
+    createEmptyMemory()
+  )
   const [pipSavedPlans, setPipSavedPlansState] = useState<PipSavedPlan[]>([])
   const [pipConsent, setPipConsentState] = useState<PipPrivacyConsent>({
     ...DEFAULT_PRIVACY_CONSENT,
@@ -241,7 +255,10 @@ export function App() {
     setIsLocalImportOpen(false)
     setExpenseToEdit(null)
     setExpenseToDelete(null)
+    setPipThreadsState([])
+    setPipActiveThreadId('')
     setPipMessagesState([])
+    setPipMemoryState(createEmptyMemory())
     setPipSavedPlansState([])
     setPipConsentState({ ...DEFAULT_PRIVACY_CONSENT })
   }, [])
@@ -281,13 +298,17 @@ export function App() {
 
     if (!activeUserId) {
       clearAllPipSessions()
+      void unloadAndroidModel()
       setIsLoadingData(false)
       setToast(null)
       return
     }
 
     const pipSession = getPipSessionState(activeUserId)
+    setPipThreadsState(pipSession.threads)
+    setPipActiveThreadId(pipSession.activeThreadId)
     setPipMessagesState(pipSession.messages)
+    setPipMemoryState(pipSession.memory)
     setPipSavedPlansState(pipSession.savedPlans)
     setPipConsentState(pipSession.consent)
 
@@ -459,13 +480,51 @@ export function App() {
     }
   }, [isLoggingOut, signOut, showToast, clearPrivateState])
 
-  // Pip session handlers (account-isolated in-memory)
+  // Pip multi-conversation session handlers (account-isolated in-memory)
+  const syncPipFromStore = useCallback((uid: string) => {
+    const snap = getPipSessionState(uid)
+    setPipThreadsState(snap.threads)
+    setPipActiveThreadId(snap.activeThreadId)
+    setPipMessagesState(snap.messages)
+    setPipMemoryState(snap.memory)
+    setPipSavedPlansState(snap.savedPlans)
+    setPipConsentState(snap.consent)
+  }, [])
+
   const handlePipMessagesChange = useCallback(
-    (next: PipMessage[]) => {
+    (next: PipMessage[], memory?: ConversationMemoryState) => {
       setPipMessagesState(next)
-      if (activeUserId) setPipMessages(activeUserId, next)
+      if (memory) setPipMemoryState(memory)
+      if (activeUserId) {
+        setPipMessages(activeUserId, next, memory)
+        syncPipFromStore(activeUserId)
+      }
     },
-    [activeUserId]
+    [activeUserId, syncPipFromStore]
+  )
+
+  const handleCreateNewPipThread = useCallback(() => {
+    if (!activeUserId) return
+    createNewPipThread(activeUserId)
+    syncPipFromStore(activeUserId)
+  }, [activeUserId, syncPipFromStore])
+
+  const handleSelectPipThread = useCallback(
+    (threadId: string) => {
+      if (!activeUserId) return
+      selectPipThread(activeUserId, threadId)
+      syncPipFromStore(activeUserId)
+    },
+    [activeUserId, syncPipFromStore]
+  )
+
+  const handleDeletePipThread = useCallback(
+    (threadId: string) => {
+      if (!activeUserId) return
+      deletePipThread(activeUserId, threadId)
+      syncPipFromStore(activeUserId)
+    },
+    [activeUserId, syncPipFromStore]
   )
 
   const handlePipConsentChange = useCallback(
@@ -496,9 +555,10 @@ export function App() {
   )
 
   const handleClearPipHistory = useCallback(() => {
-    setPipMessagesState([])
-    if (activeUserId) clearUserPipHistory(activeUserId)
-  }, [activeUserId])
+    if (!activeUserId) return
+    clearUserPipHistory(activeUserId)
+    syncPipFromStore(activeUserId)
+  }, [activeUserId, syncPipFromStore])
 
   // Supabase CRUD handlers
   const handleAddExpense = async (data: {
@@ -891,10 +951,16 @@ export function App() {
             monthlyBudget={monthlyBudget}
             hasSavedBudget={hasSavedBudget}
             savingsGoals={savingsGoals}
+            threads={pipThreads}
+            activeThreadId={pipActiveThreadId}
             messages={pipMessages}
+            memory={pipMemory}
             savedPlans={pipSavedPlans}
             consent={pipConsent}
             onMessagesChange={handlePipMessagesChange}
+            onCreateNewThread={handleCreateNewPipThread}
+            onSelectThread={handleSelectPipThread}
+            onDeleteThread={handleDeletePipThread}
             onConsentChange={handlePipConsentChange}
             onSavePlan={handleSavePipPlan}
             onDeletePlan={handleDeletePipPlan}

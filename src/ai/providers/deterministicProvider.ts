@@ -1,10 +1,15 @@
-import {
-  calculateBudgetAllocation,
-  calculateRequiredPeriodicSavings,
-  calculateSpendSaveSplit,
-  evaluatePurchaseAffordability,
-} from '../../engine/financialEngine'
 import { formatINR } from '../../utils/format'
+import {
+  ConversationMemoryState,
+  createEmptyMemory,
+  hasNegativeNumericInput,
+  PipIntent,
+  updateMemoryFromMessage,
+} from '../conversationMemory'
+import {
+  executeControlledTool,
+  SpendSaveScenarioOption,
+} from '../tools/financialTools'
 import {
   PipProviderStatus,
   PipRequest,
@@ -14,423 +19,504 @@ import {
 } from '../types'
 import { PipAIProvider } from './providerInterface'
 
-const PROVIDER_LABEL = 'Guided Financial Assistant (Deterministic)'
+export const DETERMINISTIC_PROVIDER_LABEL =
+  'Guided Financial Assistant (Deterministic)'
 
-function extractNumbers(text: string): number[] {
-  // Remove commas inside Indian/international numbers like 5,000 or 10,000
-  const cleaned = text.replace(/(\d),(?=\d)/g, '$1')
-  const matches = cleaned.match(/\d+(?:\.\d{1,2})?/g)
-  if (!matches) return []
-  return matches.map(Number).filter((n) => Number.isFinite(n) && n >= 0)
-}
-
-function extractTimeframe(text: string): {
-  count: number
-  unit: 'day' | 'week' | 'month'
-} | null {
-  const match = text.match(/(\d+)\s*(day|days|week|weeks|month|months)\b/i)
-  if (!match) return null
-  const count = Number(match[1])
-  if (!Number.isFinite(count) || count <= 0) return null
-  const rawUnit = match[2].toLowerCase()
-  const unit: 'day' | 'week' | 'month' = rawUnit.startsWith('day')
-    ? 'day'
-    : rawUnit.startsWith('week')
-      ? 'week'
-      : 'month'
-  return { count, unit }
-}
-
-function detectIntent(
-  message: string,
-  starterId?: PipStarterId,
-  lastStarterId?: PipStarterId
-): PipStarterId {
-  if (starterId) return starterId
-  const lower = message.toLowerCase()
-  if (
-    lower.includes('afford') ||
-    lower.includes('should i buy') ||
-    lower.includes('can i buy') ||
-    lower.includes('worth buying')
-  ) {
-    return 'afford'
-  }
-  if (
-    lower.includes('split') ||
-    lower.includes('spend or save') ||
-    lower.includes('spend vs save') ||
-    lower.includes('essentials') ||
-    lower.includes('pocket money')
-  ) {
-    return 'split'
-  }
-  if (
-    lower.includes('goal') ||
-    lower.includes('save for') ||
-    lower.includes('savings plan') ||
-    lower.includes('reach my savings')
-  ) {
-    return 'goal'
-  }
-  if (
-    lower.includes('spending') ||
-    lower.includes('where is my money') ||
-    lower.includes('summary') ||
-    lower.includes('insights')
-  ) {
-    return 'spending'
-  }
-  if (
-    lower.includes('build a budget') ||
-    lower.includes('monthly budget') ||
-    lower.includes('50/30/20') ||
-    lower.includes('budget plan')
-  ) {
-    return 'budget'
-  }
-  if (lastStarterId && extractNumbers(message).length > 0) {
-    return lastStarterId
-  }
-  return 'talk'
-}
-
-function findRecentStarter(request: PipRequest): PipStarterId | undefined {
-  for (let i = request.history.length - 1; i >= 0; i -= 1) {
-    const msg = request.history[i]
-    if (msg.starterId) return msg.starterId
-  }
-  return undefined
-}
-
-function handleAffordFlow(request: PipRequest): PipStructuredResponse {
-  const nums = extractNumbers(request.userMessage)
-  const sharedBudget = request.sharedContext.budgetSummary
-  const sharedGoal = request.sharedContext.savingsGoalSummary
-
-  if (nums.length === 0) {
-    const blocks: PipResponseBlock[] = [
-      {
-        type: 'text',
-        content:
-          "Let's figure out if it fits comfortably right now — no guilt either way.",
-      },
-      {
-        type: 'clarifying_question',
-        question: sharedBudget?.hasSavedBudget
-          ? 'How much does the item cost? (You can also add any upcoming essentials, like "₹800 item, ₹300 essentials".)'
-          : 'How much does the item cost, and how much money do you have set aside to use right now? (For example: "₹600 item from ₹2,000 available".)',
-        hint: sharedBudget?.hasSavedBudget
-          ? `Using your opted-in remaining monthly budget (${formatINR(sharedBudget.remainingBudget)}).`
-          : 'Pip never guesses your balance — share your budget summary in Privacy or type your available amount.',
-      },
-      {
-        type: 'single_choice',
-        prompt: 'Or try a quick example:',
-        options: [
-          { label: '₹450 treat from ₹1,500 available', value: 'Can I afford ₹450 with ₹1500 available and ₹300 essentials?' },
-          { label: '₹1,200 headphones from ₹2,000', value: 'Can I afford ₹1200 with ₹2000 available and ₹400 essentials?' },
-        ],
-      },
-    ]
-    return {
-      expression: 'curious',
-      blocks,
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
-    }
-  }
-
-  const purchasePrice = nums[0]
-  const lower = request.userMessage.toLowerCase()
-  let availableAmount: number | null = null
-  let upcomingEssentials = 0
-
-  if (nums.length >= 2) {
-    if (lower.includes('essential') && nums.length === 2 && sharedBudget?.hasSavedBudget) {
-      upcomingEssentials = nums[1]
-    } else {
-      availableAmount = nums[1]
-      upcomingEssentials = nums[2] ?? 0
-    }
-  }
-
-  const result = evaluatePurchaseAffordability({
-    purchasePrice,
-    availableAmount,
-    monthlyBudget:
-      availableAmount === null && sharedBudget?.hasSavedBudget
-        ? sharedBudget.monthlyBudget
-        : null,
-    spentSoFar:
-      availableAmount === null && sharedBudget?.hasSavedBudget
-        ? Math.max(0, sharedBudget.monthlyBudget - sharedBudget.remainingBudget)
-        : null,
-    upcomingEssentials,
-    savingsGoalReserve: sharedGoal ? Math.min(sharedGoal.remainingAmount, 1000) : 0,
-  })
-
-  if (result.status === 'needs_clarification') {
-    return {
-      expression: 'curious',
-      blocks: [
-        {
-          type: 'missing_info_warning',
-          title: 'Need one more number before deciding',
-          missingItems: [
-            'How much money you currently have available (or turn on "Share budget summary" in Privacy).',
-          ],
-        },
-        {
-          type: 'clarifying_question',
-          question: `I see the item costs ${formatINR(purchasePrice)}. How much money do you have available for it right now?`,
-          hint: 'Example: "₹500 item with ₹1800 available and ₹300 essentials"',
-        },
-      ],
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
-    }
-  }
-
-  if (result.status === 'unaffordable') {
-    return {
-      expression: 'encouraging',
-      blocks: [
-        {
-          type: 'calculation_result',
-          title: 'Best to pause on this purchase for now',
-          verdict: 'warning',
-          summary: `After setting aside ${formatINR(upcomingEssentials)} for essentials, ${formatINR(result.purchasePrice)} is ${formatINR(result.shortfall)} above your usable amount (${formatINR(result.usableBeforePurchase ?? 0)}).`,
-          metrics: [
-            { label: 'Item Price', value: formatINR(result.purchasePrice) },
-            { label: 'Usable Before Purchase', value: formatINR(result.usableBeforePurchase ?? 0) },
-            { label: 'Shortfall', value: formatINR(result.shortfall) },
-          ],
-        },
-        {
-          type: 'text',
-          content:
-            'Waiting or saving up a small amount each week keeps your essentials stress-free. Want to turn this into a gentle savings goal?',
-        },
-        {
-          type: 'single_choice',
-          prompt: 'Next step:',
-          options: [
-            { label: `Save ${formatINR(purchasePrice)} in 4 weeks`, value: `Help me save ${purchasePrice} in 4 weeks` },
-            { label: 'Try a spend vs save split instead', value: `Split ${Math.max(500, availableAmount ?? 500)} with ${upcomingEssentials} essentials` },
-          ],
-        },
-      ],
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
-    }
-  }
-
-  const isTight = result.status === 'tight'
-  return {
-    expression: isTight ? 'thinking' : 'celebrating',
-    blocks: [
-      {
-        type: 'calculation_result',
-        title: isTight
-          ? 'Fits, but leaves a tight cushion'
-          : 'Comfortable fit within your numbers',
-        verdict: isTight ? 'caution' : 'positive',
-        summary: isTight
-          ? `You can cover ${formatINR(result.purchasePrice)}, leaving ${formatINR(result.remainingAfterPurchase ?? 0)} afterwards. Double-check upcoming meals or travel before buying.`
-          : `You can afford ${formatINR(result.purchasePrice)} while still keeping ${formatINR(result.remainingAfterPurchase ?? 0)} as breathing room.`,
-        metrics: [
-          { label: 'Usable Available', value: formatINR(result.usableBeforePurchase ?? 0) },
-          { label: 'Purchase Cost', value: formatINR(result.purchasePrice) },
-          { label: 'Left After Purchase', value: formatINR(result.remainingAfterPurchase ?? 0) },
-        ],
-      },
-      {
-        type: 'monetary_comparison',
-        title: 'Before & After Snapshot',
-        items: [
-          { label: 'Usable Now', amount: result.usableBeforePurchase ?? 0, tone: 'sky' },
-          { label: 'Purchase', amount: result.purchasePrice, tone: 'peach' },
-          {
-            label: 'Remaining Cushion',
-            amount: result.remainingAfterPurchase ?? 0,
-            tone: isTight ? 'yellow' : 'mint',
-          },
-        ],
-      },
-    ],
-    providerLabel: PROVIDER_LABEL,
-    honestKind: 'deterministic_guided',
+function starterToIntent(starter?: PipStarterId): PipIntent | undefined {
+  switch (starter) {
+    case 'afford':
+      return 'affordability'
+    case 'split':
+      return 'spend_save'
+    case 'goal':
+      return 'savings_goal'
+    case 'spending':
+      return 'spending_review'
+    case 'budget':
+      return 'budget_builder'
+    case 'talk':
+      return 'talk'
+    default:
+      return undefined
   }
 }
 
-function handleSpendSaveFlow(request: PipRequest): PipStructuredResponse {
-  const nums = extractNumbers(request.userMessage)
-  const sharedBudget = request.sharedContext.budgetSummary
+function isHinglish(mem: ConversationMemoryState): boolean {
+  return mem.language === 'hinglish' || mem.language === 'hi'
+}
 
-  let availableAmount = nums[0] ?? 0
-  let essentialsAmount = nums[1] ?? 0
-  let initialSpendPercent = 40
+function buildEducationResponse(
+  rawMessage: string,
+  mem: ConversationMemoryState
+): PipStructuredResponse {
+  const lower = rawMessage.toLowerCase()
+  let explanation =
+    'Personal finance works best in three calm layers: protect essentials first, build a small emergency cushion, and then spend guilt-free within what remains.'
 
-  if (nums.length === 0 && sharedBudget?.hasSavedBudget && sharedBudget.remainingBudget > 0) {
-    availableAmount = sharedBudget.remainingBudget
-    essentialsAmount = Math.round(availableAmount * 0.25)
-  }
-
-  if (availableAmount <= 0) {
-    return {
-      expression: 'curious',
-      blocks: [
-        {
-          type: 'text',
-          content:
-            'Let’s split your money cleanly so essentials stay safe first, then you pick how much to enjoy vs. save!',
-        },
-        {
-          type: 'clarifying_question',
-          question:
-            'How much money do you have available right now, and how much goes to upcoming essentials?',
-          hint: 'Example: "₹500 available, ₹150 essentials" or "₹2000 pocket money, ₹600 travel"',
-        },
-        {
-          type: 'single_choice',
-          prompt: 'Quick simulations:',
-          options: [
-            { label: '₹500 total · ₹150 essentials', value: 'Split ₹500 with ₹150 essentials' },
-            { label: '₹2,000 total · ₹600 essentials', value: 'Split ₹2000 with ₹600 essentials' },
-          ],
-        },
-      ],
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
-    }
-  }
-
-  // Check if user specified a spend percentage like "40%"
-  const pctMatch = request.userMessage.match(/(\d{1,3})\s*%/)
-  if (pctMatch) {
-    const parsedPct = Number(pctMatch[1])
-    if (Number.isFinite(parsedPct) && parsedPct >= 0 && parsedPct <= 100) {
-      initialSpendPercent = parsedPct
-    }
-  }
-
-  const split = calculateSpendSaveSplit({
-    availableAmount,
-    essentialsAmount,
-    spendPercent: initialSpendPercent,
-  })
-
-  if (split.hasEssentialsDeficit) {
-    return {
-      expression: 'encouraging',
-      blocks: [
-        {
-          type: 'calculation_result',
-          title: 'Essentials need priority first',
-          verdict: 'warning',
-          summary: `Your upcoming essentials (${formatINR(split.essentialsAmount)}) are ${formatINR(split.deficitAmount)} higher than your available ${formatINR(split.availableAmount)}. Hold off on discretionary spending until essentials are covered.`,
-          metrics: [
-            { label: 'Available', value: formatINR(split.availableAmount) },
-            { label: 'Essentials Needed', value: formatINR(split.essentialsAmount) },
-            { label: 'Gap to Cover', value: formatINR(split.deficitAmount) },
-          ],
-        },
-      ],
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
-    }
+  if (lower.includes('50') && lower.includes('30') && lower.includes('20')) {
+    explanation = isHinglish(mem)
+      ? '50/30/20 rule simple hai: 50% zaroori kharch (travel, mess, bills), 30% apni pasand (chai, outing, shopping), aur 20% savings ke liye. Student life mein aap ise apne hisaab se 55/25/20 bhi kar sakte ho.'
+      : 'The 50/30/20 guide splits your monthly money into 50% essentials (food, travel, bills), 30% everyday wants (outings, snacks), and 20% savings. Students can flex it — even saving 10–15% consistently builds great habits.'
+  } else if (lower.includes('emergency')) {
+    explanation =
+      'An emergency fund is a separate safety cushion for sudden costs like a phone repair, medical visit, or urgent travel — so one surprise bill does not derail your whole month.'
+  } else if (lower.includes('needs') && lower.includes('wants')) {
+    explanation =
+      'Needs are costs you must cover to get through the week (commute, basic meals, exam fees, recharge). Wants are enjoyable extras (cafes, movies, upgrades). Covering needs first lets you enjoy wants without stress.'
+  } else if (lower.includes('inflation')) {
+    explanation =
+      'Inflation means prices gradually rise over time, so ₹100 buys slightly less next year than today. That is why tracking everyday costs and building steady savings matters.'
   }
 
   return {
     expression: 'explaining',
+    providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+    honestKind: 'deterministic_guided',
+    updatedMemory: mem,
     blocks: [
+      { type: 'text', content: explanation },
       {
-        type: 'text',
-        content: `After protecting ${formatINR(split.essentialsAmount)} for essentials, you have ${formatINR(split.discretionaryAmount)} left to split. Slide below to explore your comfort zone — every rupee is conserved automatically.`,
-      },
-      {
-        type: 'spend_save_slider',
-        title: 'Interactive Spend vs Save Split',
-        availableAmount: split.availableAmount,
-        essentialsAmount: split.essentialsAmount,
-        initialSpendPercent: split.spendPercent,
-      },
-      {
-        type: 'proposed_plan',
-        planId: `split-${Date.now()}`,
-        kind: 'spend_save_split',
-        title: `Spend ${formatINR(split.spendAmount)} · Save ${formatINR(split.saveAmount)}`,
-        summary: `From ${formatINR(split.availableAmount)} total (${formatINR(split.essentialsAmount)} essentials protected), set aside ${formatINR(split.saveAmount)} for savings and keep ${formatINR(split.spendAmount)} for guilt-free spending.`,
-        spendAmount: split.spendAmount,
-        saveAmount: split.saveAmount,
-        essentialsAmount: split.essentialsAmount,
-        canApplyToCloud: false,
+        type: 'single_choice',
+        prompt: 'Want to try it with real numbers?',
+        options: [
+          { label: 'Build a ₹5,000 monthly budget', value: 'Build a ₹5000 monthly budget' },
+          { label: 'Split ₹500 spend vs save', value: 'I have 500 rupees, help me split spend and save' },
+        ],
       },
     ],
-    providerLabel: PROVIDER_LABEL,
-    honestKind: 'deterministic_guided',
   }
 }
 
-function handleSavingsGoalFlow(request: PipRequest): PipStructuredResponse {
-  const nums = extractNumbers(request.userMessage)
-  const timeframe = extractTimeframe(request.userMessage)
-  const sharedGoal = request.sharedContext.savingsGoalSummary
+function buildSpendSaveResponse(
+  mem: ConversationMemoryState,
+  request: PipRequest,
+  toolsUsed: string[]
+): PipStructuredResponse {
+  const hinglish = isHinglish(mem)
+  const blocks: PipResponseBlock[] = []
 
-  let targetAmount = nums[0] ?? sharedGoal?.targetAmount ?? 0
-  let currentSaved = sharedGoal?.savedAmount ?? 0
-
-  // If user passed two numbers before timeframe (e.g. "save 3000 have 500 in 5 weeks")
-  if (nums.length >= 2 && (!timeframe || nums[1] !== timeframe.count)) {
-    currentSaved = nums[1]
+  if (mem.contradictionNote) {
+    blocks.push({
+      type: 'text',
+      content: `Got it — ${mem.contradictionNote}`,
+    })
   }
 
-  if (targetAmount <= 0) {
+  // Step 1: Missing available funds
+  if (mem.availableFunds === null || mem.availableFunds <= 0) {
+    if (!mem.askedQuestions.includes('ask_available')) {
+      mem.askedQuestions.push('ask_available')
+    }
     return {
       expression: 'curious',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
       blocks: [
+        ...blocks,
         {
           type: 'text',
-          content:
-            "I'd love to map out a calm, realistic savings pace for your goal.",
+          content: hinglish
+            ? 'Bilkul! Main aapko spend aur save ka clear split bana kar dikha sakta hoon, par main aapke paise guess nahi karunga.'
+            : "Let's figure out a calm spend-vs-save split together. I never guess your cash on hand.",
         },
         {
           type: 'clarifying_question',
-          question: 'What target amount are you saving for, and in how many weeks or months?',
-          hint: 'Example: "Save ₹3,000 in 6 weeks" or "Save ₹10,000 with ₹2,000 already saved in 4 months"',
+          question: hinglish
+            ? 'Aapke paas abhi kitne rupaye available hain, aur aane wale zaroori kharche (transport, khana, recharge) kitne hain?'
+            : 'How much money do you have available right now, and do you have any upcoming essential expenses (like transport, meals, or bills)?',
+          hint: 'Example: "I have ₹500 and ₹150 is for transport"',
         },
         {
           type: 'single_choice',
-          prompt: 'Try a sample goal:',
+          prompt: 'Or try a quick example:',
           options: [
-            { label: 'Save ₹2,000 in 4 weeks', value: 'Save ₹2000 in 4 weeks' },
-            { label: 'Save ₹5,000 in 3 months', value: 'Save ₹5000 in 3 months' },
+            { label: '₹500 total · ₹150 transport', value: 'I have 500 rupees and 150 is for transport' },
+            { label: '₹2,000 total · ₹600 essentials', value: 'I have 2000 rupees and 600 is for essentials' },
           ],
         },
       ],
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
     }
   }
 
-  const periodsCount = timeframe?.count ?? 4
-  const periodUnit = timeframe?.unit ?? 'week'
+  // Step 2: We know availableFunds, but user hasn't told us upcoming essentials yet!
+  if (mem.upcomingEssentials === null) {
+    if (!mem.askedQuestions.includes('ask_essentials')) {
+      mem.askedQuestions.push('ask_essentials')
+    }
+    return {
+      expression: 'curious',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
+      blocks: [
+        ...blocks,
+        {
+          type: 'text',
+          content: hinglish
+            ? `Samajh gaya — aapke paas ${formatINR(mem.availableFunds)} hain${mem.socialOrDiscretionaryContext ? ' aur aap doston ke saath jaana chahte hain' : ''}, saath hi save bhi karna hai.`
+            : `Got it — you have ${formatINR(mem.availableFunds)}${mem.socialOrDiscretionaryContext ? ' and want to enjoy time out with friends' : ''} while also setting something aside for savings.`,
+        },
+        {
+          type: 'clarifying_question',
+          question: hinglish
+            ? `Plan banane se pehle ek chhota sawaal: kya ${formatINR(mem.availableFunds)} mein se koi zaroori kharcha (jaise transport, khana, ya recharge) nikalna hai, aur agla allowance/income kab aayega?`
+            : `Before I suggest a split, do you need to cover any upcoming essentials (like transport, meals, or bills) from this ${formatINR(mem.availableFunds)} — and when do you expect your next allowance or income?`,
+          hint: 'Reply e.g. "₹150 for transport" or "No upcoming essentials"',
+        },
+        {
+          type: 'single_choice',
+          prompt: 'Quick answers:',
+          options: [
+            { label: '₹150 for transport', value: '150 is required for transport' },
+            { label: 'No upcoming essentials (₹0)', value: 'No upcoming essentials' },
+          ],
+        },
+      ],
+    }
+  }
 
-  const plan = calculateRequiredPeriodicSavings({
-    targetAmount,
-    currentSaved,
-    periodsCount,
-    periodUnit,
+  // Step 3: We have BOTH availableFunds AND upcomingEssentials -> run controlled tools!
+  const compareRes = executeControlledTool(
+    'compareBudgetScenarios',
+    {
+      mode: 'spend_save',
+      availableAmount: mem.availableFunds,
+      essentialsAmount: mem.upcomingEssentials,
+    },
+    request.sharedContext
+  )
+  toolsUsed.push('compareBudgetScenarios')
+
+  const splitPercent = mem.preferredSpendPercent ?? 40
+  const splitRes = executeControlledTool(
+    'calculateSpendSaveAllocation',
+    {
+      availableAmount: mem.availableFunds,
+      essentialsAmount: mem.upcomingEssentials,
+      spendPercent: splitPercent,
+    },
+    request.sharedContext
+  )
+  toolsUsed.push('calculateSpendSaveAllocation')
+
+  const scenarioData = compareRes.data as {
+    availableAmount: number
+    essentialsAmount: number
+    discretionaryAmount: number
+    hasEssentialsDeficit: boolean
+    deficitAmount: number
+    options: SpendSaveScenarioOption[]
+  }
+
+  if (scenarioData.hasEssentialsDeficit) {
+    return {
+      expression: 'encouraging',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
+      blocks: [
+        ...blocks,
+        {
+          type: 'calculation_result',
+          title: 'Essentials need protection first',
+          verdict: 'warning',
+          summary: `Your upcoming ${mem.essentialLabel || 'essentials'} (${formatINR(scenarioData.essentialsAmount)}) exceed your available ${formatINR(scenarioData.availableAmount)} by ${formatINR(scenarioData.deficitAmount)}. Skipping discretionary spending right now protects your must-pay costs.`,
+          metrics: [
+            { label: 'Available', value: formatINR(scenarioData.availableAmount) },
+            { label: 'Essentials', value: formatINR(scenarioData.essentialsAmount) },
+            { label: 'Shortfall', value: formatINR(scenarioData.deficitAmount) },
+          ],
+        },
+      ],
+    }
+  }
+
+  const chosen = splitRes.data as {
+    availableAmount: number
+    essentialsAmount: number
+    discretionaryAmount: number
+    spendAmount: number
+    saveAmount: number
+    spendPercent: number
+    savePercent: number
+  }
+
+  const essName =
+    mem.essentialLabel && mem.essentialLabel !== 'none'
+      ? mem.essentialLabel
+      : 'essentials'
+
+  blocks.push({
+    type: 'text',
+    content: hinglish
+      ? `Badhiya! ${formatINR(chosen.availableAmount)} mein se ${formatINR(chosen.essentialsAmount)} (${essName}) alag rakhne ke baad aapke paas ${formatINR(chosen.discretionaryAmount)} bachte hain. Neeche 3 balanced options aur interactive slider hai — final choice aapki hai:`
+      : `After setting aside ${formatINR(chosen.essentialsAmount)} for ${essName} from your ${formatINR(chosen.availableAmount)}, you have ${formatINR(chosen.discretionaryAmount)} left for spending and saving. Here are three clear options with their trade-offs — adjust the slider anytime:`,
   })
+
+  blocks.push({
+    type: 'monetary_comparison',
+    title: `3 Options for Your ${formatINR(chosen.discretionaryAmount)} Discretionary Pool`,
+    items: scenarioData.options.map((opt) => ({
+      label: opt.label,
+      amount: opt.spendAmount,
+      tone: opt.id === 'save_first' ? 'mint' : opt.id === 'balanced' ? 'lavender' : 'yellow',
+      note: `Spend ${formatINR(opt.spendAmount)} · Save ${formatINR(opt.saveAmount)} — ${opt.tradeOff}`,
+    })),
+  })
+
+  blocks.push({
+    type: 'spend_save_slider',
+    title: 'Interactive Spend vs Save Split',
+    availableAmount: chosen.availableAmount,
+    essentialsAmount: chosen.essentialsAmount,
+    initialSpendPercent: chosen.spendPercent,
+  })
+
+  blocks.push({
+    type: 'proposed_plan',
+    planId: `split-${Date.now()}`,
+    kind: 'spend_save_split',
+    title: `Spend ${formatINR(chosen.spendAmount)} · Save ${formatINR(chosen.saveAmount)}`,
+    summary: `From ${formatINR(chosen.availableAmount)} total (${formatINR(chosen.essentialsAmount)} ${essName} protected), enjoy ${formatINR(chosen.spendAmount)} and set aside ${formatINR(chosen.saveAmount)} for savings.`,
+    essentialsAmount: chosen.essentialsAmount,
+    spendAmount: chosen.spendAmount,
+    saveAmount: chosen.saveAmount,
+    canApplyToCloud: false,
+  })
+
+  return {
+    expression: 'explaining',
+    providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+    honestKind: 'deterministic_guided',
+    updatedMemory: mem,
+    blocks,
+  }
+}
+
+function buildAffordabilityResponse(
+  mem: ConversationMemoryState,
+  request: PipRequest,
+  toolsUsed: string[]
+): PipStructuredResponse {
+  const hinglish = isHinglish(mem)
+  const sharedBudget = request.sharedContext.budgetSummary
+
+  if (mem.purchasePrice === null || mem.purchasePrice <= 0) {
+    if (!mem.askedQuestions.includes('ask_price')) {
+      mem.askedQuestions.push('ask_price')
+    }
+    return {
+      expression: 'curious',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
+      blocks: [
+        {
+          type: 'text',
+          content: hinglish
+            ? 'Chalo aaram se check karte hain ki yeh kharidna aapke liye comfortable rahega ya nahi.'
+            : "Let's check calmly whether this purchase fits comfortably — no guilt either way.",
+        },
+        {
+          type: 'clarifying_question',
+          question: sharedBudget?.hasSavedBudget
+            ? 'How much does the item cost? (Include any upcoming essentials if you have them.)'
+            : 'How much does the item cost, and how much money do you have available right now?',
+          hint: sharedBudget?.hasSavedBudget
+            ? `Using your opted-in remaining monthly budget (${formatINR(sharedBudget.remainingBudget)}), not your bank balance.`
+            : 'Example: "Can I afford ₹600 headphones if I have ₹1,800?"',
+        },
+      ],
+    }
+  }
+
+  const toolRes = executeControlledTool(
+    'calculateAffordability',
+    {
+      purchasePrice: mem.purchasePrice,
+      availableAmount: mem.availableFunds,
+      upcomingEssentials: mem.upcomingEssentials ?? 0,
+      savingsGoalReserve: request.sharedContext.savingsGoalSummary
+        ? Math.min(request.sharedContext.savingsGoalSummary.remainingAmount, 1000)
+        : 0,
+    },
+    request.sharedContext
+  )
+  toolsUsed.push('calculateAffordability')
+
+  const evalRes = toolRes.data as {
+    status: 'invalid' | 'needs_clarification' | 'affordable' | 'tight' | 'unaffordable'
+    purchasePrice: number
+    usableBeforePurchase: number | null
+    remainingAfterPurchase: number | null
+    shortfall: number
+  }
+
+  if (evalRes.status === 'needs_clarification') {
+    if (!mem.askedQuestions.includes('ask_available')) {
+      mem.askedQuestions.push('ask_available')
+    }
+    return {
+      expression: 'curious',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
+      blocks: [
+        {
+          type: 'missing_info_warning',
+          title: 'Missing available amount',
+          missingItems: [
+            'How much money you currently have available (or turn on "Share monthly budget" in Privacy).',
+          ],
+        },
+        {
+          type: 'clarifying_question',
+          question: hinglish
+            ? `Item ki keemat ${formatINR(evalRes.purchasePrice)} hai. Aapke paas abhi iske liye kitne rupaye available hain?`
+            : `I noted the cost of ${formatINR(evalRes.purchasePrice)}. How much money do you have available right now (after essentials)?`,
+        },
+      ],
+    }
+  }
+
+  if (evalRes.status === 'unaffordable') {
+    return {
+      expression: 'encouraging',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
+      blocks: [
+        {
+          type: 'calculation_result',
+          title: 'Better to pause or save up first',
+          verdict: 'warning',
+          summary: `${formatINR(evalRes.purchasePrice)} is ${formatINR(evalRes.shortfall)} more than your usable amount (${formatINR(evalRes.usableBeforePurchase ?? 0)}). Waiting protects your essentials and avoids borrowing.`,
+          metrics: [
+            { label: 'Item Cost', value: formatINR(evalRes.purchasePrice) },
+            { label: 'Usable Now', value: formatINR(evalRes.usableBeforePurchase ?? 0) },
+            { label: 'Shortfall', value: formatINR(evalRes.shortfall) },
+          ],
+        },
+        {
+          type: 'single_choice',
+          prompt: 'Helpful next step:',
+          options: [
+            {
+              label: `Save ${formatINR(evalRes.purchasePrice)} in 4 weeks`,
+              value: `Help me save ${evalRes.purchasePrice} in 4 weeks`,
+            },
+          ],
+        },
+      ],
+    }
+  }
+
+  const tight = evalRes.status === 'tight'
+  return {
+    expression: tight ? 'thinking' : 'celebrating',
+    providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+    honestKind: 'deterministic_guided',
+    updatedMemory: mem,
+    blocks: [
+      {
+        type: 'calculation_result',
+        title: tight ? 'Fits, but leaves a thin cushion' : 'Fits comfortably within your numbers',
+        verdict: tight ? 'caution' : 'positive',
+        summary: tight
+          ? `You can cover ${formatINR(evalRes.purchasePrice)}, leaving ${formatINR(evalRes.remainingAfterPurchase ?? 0)}. Trade-off: buying now leaves little margin for surprises.`
+          : `You can cover ${formatINR(evalRes.purchasePrice)} and still keep ${formatINR(evalRes.remainingAfterPurchase ?? 0)} untouched.`,
+        metrics: [
+          { label: 'Usable Now', value: formatINR(evalRes.usableBeforePurchase ?? 0) },
+          { label: 'Purchase', value: formatINR(evalRes.purchasePrice) },
+          { label: 'Remaining', value: formatINR(evalRes.remainingAfterPurchase ?? 0) },
+        ],
+      },
+      {
+        type: 'monetary_comparison',
+        title: 'Before & After Purchase',
+        items: [
+          { label: 'Usable Now', amount: evalRes.usableBeforePurchase ?? 0, tone: 'sky' },
+          { label: 'Cost', amount: evalRes.purchasePrice, tone: 'peach' },
+          { label: 'Left Over', amount: evalRes.remainingAfterPurchase ?? 0, tone: tight ? 'yellow' : 'mint' },
+        ],
+      },
+    ],
+  }
+}
+
+function buildSavingsGoalResponse(
+  mem: ConversationMemoryState,
+  request: PipRequest,
+  toolsUsed: string[]
+): PipStructuredResponse {
+  const sharedGoal = request.sharedContext.savingsGoalSummary
+  const target = mem.savingsTarget ?? sharedGoal?.targetAmount ?? null
+  const saved = mem.currentSaved ?? sharedGoal?.savedAmount ?? 0
+
+  if (target === null || target <= 0) {
+    if (!mem.askedQuestions.includes('ask_goal_details')) {
+      mem.askedQuestions.push('ask_goal_details')
+    }
+    return {
+      expression: 'curious',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
+      blocks: [
+        {
+          type: 'clarifying_question',
+          question:
+            'What total amount are you saving toward, how much (if any) have you already saved, and in how many weeks or months?',
+          hint: 'Example: "Save ₹3,000 in 6 weeks" or "Save ₹10,000 with ₹2,000 saved in 4 months"',
+        },
+        {
+          type: 'single_choice',
+          prompt: 'Quick presets:',
+          options: [
+            { label: 'Save ₹2,000 in 4 weeks', value: 'Save 2000 in 4 weeks' },
+            { label: 'Save ₹6,000 in 3 months', value: 'Save 6000 in 3 months' },
+          ],
+        },
+      ],
+    }
+  }
+
+  const periodsCount = mem.timeframeCount ?? 4
+  const periodUnit = mem.timeframeUnit ?? 'week'
+
+  const planRes = executeControlledTool(
+    'calculateSavingsPlan',
+    {
+      targetAmount: target,
+      currentSaved: saved,
+      periodsCount,
+      periodUnit,
+    },
+    request.sharedContext
+  )
+  toolsUsed.push('calculateSavingsPlan')
+
+  const plan = planRes.data as {
+    status: 'invalid' | 'completed' | 'planned'
+    targetAmount: number
+    currentSaved: number
+    remainingToSave: number
+    periodsCount: number
+    periodUnit: 'day' | 'week' | 'month'
+    requiredPerPeriod: number
+  }
 
   if (plan.status === 'completed') {
     return {
       expression: 'celebrating',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
       blocks: [
         {
           type: 'savings_progress',
-          title: 'Goal Already Reached!',
+          title: 'Goal Reached!',
           targetAmount: plan.targetAmount,
           savedAmount: plan.currentSaved,
           remainingAmount: 0,
@@ -438,15 +524,12 @@ function handleSavingsGoalFlow(request: PipRequest): PipStructuredResponse {
         },
         {
           type: 'text',
-          content: `You have already tracked ${formatINR(plan.currentSaved)} toward your ${formatINR(plan.targetAmount)} target. Amazing discipline!`,
+          content: `You have already tracked ${formatINR(plan.currentSaved)} toward your ${formatINR(plan.targetAmount)} target!`,
         },
       ],
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
     }
   }
 
-  const unitLabel = periodUnit === 'day' ? 'day' : periodUnit === 'week' ? 'week' : 'month'
   const pct =
     plan.targetAmount > 0
       ? Math.min(100, Math.round((plan.currentSaved / plan.targetAmount) * 1000) / 10)
@@ -454,20 +537,23 @@ function handleSavingsGoalFlow(request: PipRequest): PipStructuredResponse {
 
   return {
     expression: 'encouraging',
+    providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+    honestKind: 'deterministic_guided',
+    updatedMemory: mem,
     blocks: [
       {
         type: 'text',
-        content: `To reach ${formatINR(plan.targetAmount)} over ${plan.periodsCount} ${unitLabel}${plan.periodsCount === 1 ? '' : 's'}, setting aside ${formatINR(plan.requiredPerPeriod)} per ${unitLabel} gets you there without falling short.`,
+        content: `To reach ${formatINR(plan.targetAmount)} in ${plan.periodsCount} ${plan.periodUnit}${plan.periodsCount === 1 ? '' : 's'} (with ${formatINR(plan.currentSaved)} saved so far), setting aside ${formatINR(plan.requiredPerPeriod)} per ${plan.periodUnit} gets you there steadily.`,
       },
       {
         type: 'savings_progress',
-        title: `Savings Pace (${plan.periodsCount} ${unitLabel}${plan.periodsCount === 1 ? '' : 's'})`,
+        title: `Savings Pace (${plan.periodsCount} ${plan.periodUnit}${plan.periodsCount === 1 ? '' : 's'})`,
         targetAmount: plan.targetAmount,
         savedAmount: plan.currentSaved,
         remainingAmount: plan.remainingToSave,
         percentComplete: pct,
         requiredPerPeriod: plan.requiredPerPeriod,
-        periodUnit,
+        periodUnit: plan.periodUnit,
         periodsCount: plan.periodsCount,
       },
       {
@@ -475,129 +561,44 @@ function handleSavingsGoalFlow(request: PipRequest): PipStructuredResponse {
         planId: `goal-${Date.now()}`,
         kind: 'savings_goal',
         title: `Savings Target: ${formatINR(plan.targetAmount)}`,
-        summary: `Save ${formatINR(plan.requiredPerPeriod)}/${unitLabel} for ${plan.periodsCount} ${unitLabel}${plan.periodsCount === 1 ? '' : 's'} to cover the remaining ${formatINR(plan.remainingToSave)}.`,
+        summary: `Save ${formatINR(plan.requiredPerPeriod)}/${plan.periodUnit} for ${plan.periodsCount} ${plan.periodUnit}${plan.periodsCount === 1 ? '' : 's'} to cover the remaining ${formatINR(plan.remainingToSave)}.`,
         savingsGoal: plan.targetAmount,
         canApplyToCloud: true,
       },
     ],
-    providerLabel: PROVIDER_LABEL,
-    honestKind: 'deterministic_guided',
   }
 }
 
-function handleSpendingFlow(request: PipRequest): PipStructuredResponse {
-  const { monthlySummary, budgetSummary, reportingMonthLabel } = request.sharedContext
-
-  if (!monthlySummary) {
-    return {
-      expression: 'listening',
-      blocks: [
-        {
-          type: 'privacy_notice',
-          message:
-            'Your monthly spending summary is private by default and not shared with Pip yet. Turn on "Monthly spending summary" above if you want Pip to review aggregated totals — or type your numbers directly here.',
-          canEnableContext: true,
-        },
-        {
-          type: 'single_choice',
-          prompt: 'Or explore without sharing account data:',
-          options: [
-            { label: 'Split ₹500 pocket money', value: 'Split ₹500 with ₹150 essentials' },
-            { label: 'Build a ₹5,000 monthly budget', value: 'Build a ₹5000 monthly budget' },
-          ],
-        },
-      ],
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
-    }
-  }
-
-  if (monthlySummary.expenseCount === 0) {
-    return {
-      expression: 'curious',
-      blocks: [
-        {
-          type: 'text',
-          content: `You haven't logged any expenses in ${reportingMonthLabel} yet. Add a couple of everyday spends and Pip can highlight your top category and daily pace.`,
-        },
-      ],
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
-    }
-  }
-
-  const metrics: { label: string; value: string }[] = [
-    { label: `${reportingMonthLabel} Total`, value: formatINR(monthlySummary.totalSpent) },
-    { label: 'Logged Entries', value: `${monthlySummary.expenseCount}` },
-  ]
-  if (monthlySummary.topCategory) {
-    metrics.push({
-      label: 'Top Category',
-      value: `${monthlySummary.topCategory} (${formatINR(monthlySummary.topCategoryAmount)})`,
-    })
-  }
-  if (monthlySummary.smallPurchasesCount > 0) {
-    metrics.push({
-      label: 'Small Spends (≤₹300)',
-      value: `${monthlySummary.smallPurchasesCount} (${formatINR(monthlySummary.smallPurchasesTotal)})`,
-    })
-  }
-
-  const summaryLine = budgetSummary?.hasSavedBudget
-    ? budgetSummary.isOverBudget
-      ? `You spent ${formatINR(monthlySummary.totalSpent)} in ${reportingMonthLabel}, which is ${formatINR(Math.abs(budgetSummary.remainingBudget))} above your ${formatINR(budgetSummary.monthlyBudget)} monthly budget.`
-      : `You spent ${formatINR(monthlySummary.totalSpent)} of your ${formatINR(budgetSummary.monthlyBudget)} budget (${budgetSummary.utilizationPercent}% used), leaving ${formatINR(budgetSummary.remainingBudget)} for the rest of ${reportingMonthLabel}.`
-    : `You logged ${monthlySummary.expenseCount} expense${monthlySummary.expenseCount === 1 ? '' : 's'} totaling ${formatINR(monthlySummary.totalSpent)} in ${reportingMonthLabel}.`
-
-  return {
-    expression: budgetSummary?.isOverBudget ? 'encouraging' : 'explaining',
-    blocks: [
-      {
-        type: 'calculation_result',
-        title: `${reportingMonthLabel} Spending Snapshot`,
-        verdict: budgetSummary?.isOverBudget
-          ? 'warning'
-          : (budgetSummary?.utilizationPercent ?? 0) >= 80
-            ? 'caution'
-            : 'positive',
-        summary: summaryLine,
-        metrics,
-      },
-      {
-        type: 'text',
-        content: monthlySummary.topCategory
-          ? `Your biggest category is ${monthlySummary.topCategory} (${formatINR(monthlySummary.topCategoryAmount)}). Even a small 15–20% trim there goes straight toward your savings goal.`
-          : 'Tracking every small UPI or cash spend consistently makes budgeting effortless.',
-      },
-    ],
-    providerLabel: PROVIDER_LABEL,
-    honestKind: 'deterministic_guided',
-  }
-}
-
-function handleBudgetBuilderFlow(request: PipRequest): PipStructuredResponse {
-  const nums = extractNumbers(request.userMessage)
+function buildBudgetBuilderResponse(
+  mem: ConversationMemoryState,
+  request: PipRequest,
+  toolsUsed: string[]
+): PipStructuredResponse {
   const sharedBudget = request.sharedContext.budgetSummary
   const totalBudget =
-    nums[0] ?? (sharedBudget?.hasSavedBudget ? sharedBudget.monthlyBudget : 0)
+    mem.monthlyBudgetMentioned ??
+    mem.availableFunds ??
+    (sharedBudget?.hasSavedBudget ? sharedBudget.monthlyBudget : null)
 
-  if (totalBudget <= 0) {
+  if (totalBudget === null || totalBudget <= 0) {
+    if (!mem.askedQuestions.includes('ask_budget')) {
+      mem.askedQuestions.push('ask_budget')
+    }
     return {
       expression: 'curious',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
       blocks: [
         {
-          type: 'text',
-          content:
-            "Let's build a balanced monthly budget using a simple 50 / 30 / 20 guide (Essentials, Everyday Fun, Savings).",
-        },
-        {
           type: 'clarifying_question',
-          question: 'What total monthly budget or allowance would you like to plan around?',
-          hint: 'Example: "Build a ₹5,000 monthly budget" or "Plan ₹8,000 for this month"',
+          question:
+            'What monthly allowance or budget amount would you like to plan around?',
+          hint: 'Example: "Build a ₹6,000 monthly budget"',
         },
         {
           type: 'single_choice',
-          prompt: 'Popular student budgets:',
+          prompt: 'Quick student budgets:',
           options: [
             { label: '₹4,000 / month', value: 'Build a ₹4000 monthly budget' },
             { label: '₹6,000 / month', value: 'Build a ₹6000 monthly budget' },
@@ -605,114 +606,334 @@ function handleBudgetBuilderFlow(request: PipRequest): PipStructuredResponse {
           ],
         },
       ],
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
     }
   }
 
-  const alloc = calculateBudgetAllocation({
-    totalBudget,
-    essentialsPercent: 50,
-    wantsPercent: 30,
-    savingsPercent: 20,
-  })
+  const cmp = executeControlledTool(
+    'compareBudgetScenarios',
+    { mode: 'monthly_budget', totalBudget },
+    request.sharedContext
+  )
+  toolsUsed.push('compareBudgetScenarios')
 
-  if (!alloc.valid) {
-    return {
-      expression: 'curious',
-      blocks: [
-        {
-          type: 'text',
-          content: alloc.error ?? 'Please enter a positive monthly budget amount.',
-        },
-      ],
-      providerLabel: PROVIDER_LABEL,
-      honestKind: 'deterministic_guided',
+  const data = cmp.data as {
+    balanced: {
+      totalBudget: number
+      essentialsAmount: number
+      wantsAmount: number
+      savingsAmount: number
+      essentialsPercent: number
+      wantsPercent: number
+      savingsPercent: number
     }
+    studentSaver: { savingsAmount: number }
+    tightEssentials: { essentialsAmount: number; savingsAmount: number }
   }
 
+  const b = data.balanced
   return {
     expression: 'happy',
+    providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+    honestKind: 'deterministic_guided',
+    updatedMemory: mem,
     blocks: [
+      ...(mem.contradictionNote
+        ? [{ type: 'text' as const, content: mem.contradictionNote }]
+        : []),
       {
         type: 'text',
-        content: `Here is a balanced 50 / 30 / 20 monthly plan for ${formatINR(alloc.totalBudget)}. You can save it as a draft or apply it to your real monthly budget with one confirmation.`,
+        content: `Here is a balanced 50 / 30 / 20 plan for ${formatINR(b.totalBudget)}. If you want faster savings, a 50/20/30 saver mode sets aside ${formatINR(data.studentSaver.savingsAmount)}/month instead.`,
       },
       {
         type: 'budget_breakdown',
-        title: `Monthly Plan for ${formatINR(alloc.totalBudget)}`,
-        totalBudget: alloc.totalBudget,
-        essentialsAmount: alloc.essentialsAmount,
-        wantsAmount: alloc.wantsAmount,
-        savingsAmount: alloc.savingsAmount,
-        essentialsPercent: alloc.essentialsPercent,
-        wantsPercent: alloc.wantsPercent,
-        savingsPercent: alloc.savingsPercent,
+        title: `Monthly Plan (${formatINR(b.totalBudget)})`,
+        totalBudget: b.totalBudget,
+        essentialsAmount: b.essentialsAmount,
+        wantsAmount: b.wantsAmount,
+        savingsAmount: b.savingsAmount,
+        essentialsPercent: b.essentialsPercent,
+        wantsPercent: b.wantsPercent,
+        savingsPercent: b.savingsPercent,
       },
       {
         type: 'proposed_plan',
         planId: `budget-${Date.now()}`,
         kind: 'monthly_budget',
-        title: `Monthly Budget ${formatINR(alloc.totalBudget)} · Save ${formatINR(alloc.savingsAmount)}`,
-        summary: `Essentials ${formatINR(alloc.essentialsAmount)} (50%) · Everyday Wants ${formatINR(alloc.wantsAmount)} (30%) · Savings ${formatINR(alloc.savingsAmount)} (20%).`,
-        monthlyBudget: alloc.totalBudget,
-        savingsGoal: alloc.savingsAmount,
+        title: `Monthly Budget ${formatINR(b.totalBudget)} · Save ${formatINR(b.savingsAmount)}`,
+        summary: `Essentials ${formatINR(b.essentialsAmount)} (50%) · Everyday Fun ${formatINR(b.wantsAmount)} (30%) · Savings ${formatINR(b.savingsAmount)} (20%).`,
+        monthlyBudget: b.totalBudget,
+        savingsGoal: b.savingsAmount,
         canApplyToCloud: true,
       },
     ],
-    providerLabel: PROVIDER_LABEL,
-    honestKind: 'deterministic_guided',
   }
 }
 
-function handleJustTalkFlow(request: PipRequest): PipStructuredResponse {
-  const lower = request.userMessage.toLowerCase()
-  const isStressed =
-    lower.includes('stress') ||
-    lower.includes('overwhelmed') ||
-    lower.includes('guilty') ||
-    lower.includes('overspent') ||
-    lower.includes('worried')
+function buildSpendingReviewResponse(
+  mem: ConversationMemoryState,
+  request: PipRequest,
+  toolsUsed: string[]
+): PipStructuredResponse {
+  const spendTool = executeControlledTool(
+    'getSpendingSummary',
+    {},
+    request.sharedContext
+  )
+  const budgetTool = executeControlledTool(
+    'getBudgetSummary',
+    {},
+    request.sharedContext
+  )
+  toolsUsed.push('getSpendingSummary', 'getBudgetSummary')
+
+  if (!spendTool.ok || !request.sharedContext.monthlySummary) {
+    return {
+      expression: 'listening',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
+      blocks: [
+        {
+          type: 'privacy_notice',
+          message:
+            'Your monthly spending summary is private by default. Enable "Monthly spending summary" in Privacy Controls above if you want Pip to review anonymized totals, or type your numbers directly here.',
+          canEnableContext: true,
+        },
+      ],
+    }
+  }
+
+  const ms = request.sharedContext.monthlySummary
+  const bs = budgetTool.ok ? request.sharedContext.budgetSummary : undefined
+  const label = request.sharedContext.reportingMonthLabel
+
+  if (ms.expenseCount === 0) {
+    return {
+      expression: 'curious',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
+      blocks: [
+        {
+          type: 'text',
+          content: `No expenses are logged for ${label} yet. Add a couple of spends and I can analyze your top category and daily pace.`,
+        },
+      ],
+    }
+  }
+
+  const metrics: { label: string; value: string }[] = [
+    { label: `${label} Total`, value: formatINR(ms.totalSpent) },
+    { label: 'Entries', value: `${ms.expenseCount}` },
+  ]
+  if (ms.topCategory) {
+    metrics.push({
+      label: 'Top Category',
+      value: `${ms.topCategory} (${formatINR(ms.topCategoryAmount)})`,
+    })
+  }
+
+  const summary = bs?.hasSavedBudget
+    ? bs.isOverBudget
+      ? `You spent ${formatINR(ms.totalSpent)} in ${label}, which is ${formatINR(Math.abs(bs.remainingBudget))} over your ${formatINR(bs.monthlyBudget)} monthly budget. Pause non-essentials and focus on core needs for the rest of the month.`
+      : `You spent ${formatINR(ms.totalSpent)} of your ${formatINR(bs.monthlyBudget)} monthly budget (${bs.utilizationPercent}% used), leaving ${formatINR(bs.remainingBudget)} in remaining monthly budget (not bank balance).`
+    : `You recorded ${ms.expenseCount} entries totaling ${formatINR(ms.totalSpent)} in ${label}.`
 
   return {
-    expression: isStressed ? 'encouraging' : 'waving',
+    expression: bs?.isOverBudget ? 'encouraging' : 'explaining',
+    providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+    honestKind: 'deterministic_guided',
+    updatedMemory: mem,
+    blocks: [
+      {
+        type: 'calculation_result',
+        title: `${label} Spending Review`,
+        verdict: bs?.isOverBudget
+          ? 'warning'
+          : (bs?.utilizationPercent ?? 0) >= 80
+            ? 'caution'
+            : 'positive',
+        summary,
+        metrics,
+      },
+    ],
+  }
+}
+
+function buildUnexpectedOrIrregularResponse(
+  mem: ConversationMemoryState
+): PipStructuredResponse {
+  if (mem.activeIntent === 'irregular_income') {
+    return {
+      expression: 'explaining',
+      providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+      honestKind: 'deterministic_guided',
+      updatedMemory: mem,
+      blocks: [
+        {
+          type: 'text',
+          content:
+            'With irregular or freelance income, anchor your monthly plan to your lowest reliable month rather than your best month. Whenever a bigger payment arrives, cover upcoming essentials first and park extra funds into a buffer for slower weeks.',
+        },
+        {
+          type: 'clarifying_question',
+          question:
+            'What is your lowest typical monthly amount, and what are your must-pay essentials each month?',
+        },
+      ],
+    }
+  }
+
+  return {
+    expression: 'encouraging',
+    providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+    honestKind: 'deterministic_guided',
+    updatedMemory: mem,
     blocks: [
       {
         type: 'text',
-        content: isStressed
-          ? "Take a breath — overspending happens to everyone, and checking in is already a win. We don't need perfection; just one calm next step for the rest of the week."
-          : "Hi! I'm Pip, your calm pocket-money companion. We can check if a purchase fits, split pocket money between spending and saving, or plan a savings goal together.",
+        content:
+          mem.purchasePrice !== null
+            ? `Surprise expenses like ${formatINR(mem.purchasePrice)} are stressful, and handling them calmly is what budgets are for. Let's protect your remaining essentials first and temporarily trim discretionary wants rather than borrowing.`
+            : "Unexpected costs happen to everyone. Share the surprise cost and what you have available right now, and I'll help rebalance the rest of your week calmly.",
       },
       {
-        type: 'single_choice',
-        prompt: 'What sounds most helpful right now?',
-        options: [
-          { label: 'Can I afford something?', value: 'Can I afford a purchase?' },
-          { label: 'Split spend vs save', value: 'Help me split spend or save' },
-          { label: 'Plan a savings goal', value: 'Help me reach my savings goal' },
-          { label: 'Build a monthly budget', value: 'Build a monthly budget' },
-        ],
+        type: 'clarifying_question',
+        question:
+          mem.purchasePrice !== null
+            ? `How much do you have available right now after covering that ${formatINR(mem.purchasePrice)} surprise cost?`
+            : 'How much is the unexpected expense, and how much money do you have available right now?',
       },
     ],
-    providerLabel: PROVIDER_LABEL,
-    honestKind: 'deterministic_guided',
+  }
+}
+
+export function generateDeterministicGroundedResponse(
+  request: PipRequest
+): {
+  response: PipStructuredResponse
+  toolsUsed: string[]
+  groundedFactsSummary: string
+} {
+  const startMs = Date.now()
+  const toolsUsed: string[] = []
+  const baseMemory = request.memory ?? createEmptyMemory()
+
+  // Reject negative monetary inputs clearly without crashing
+  if (hasNegativeNumericInput(request.userMessage)) {
+    return {
+      toolsUsed,
+      groundedFactsSummary: 'Invalid negative monetary amount supplied by user.',
+      response: {
+        expression: 'curious',
+        providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+        honestKind: 'deterministic_guided',
+        updatedMemory: baseMemory,
+        metrics: { latencyMs: Date.now() - startMs, usedLiveLlm: false, toolsUsed },
+        blocks: [
+          {
+            type: 'text',
+            content:
+              'Amounts need to be positive numbers (for example ₹150 or ₹500). Try re-entering the amount without a minus sign and I will recalculate cleanly.',
+          },
+        ],
+      },
+    }
+  }
+
+  const mem = updateMemoryFromMessage(
+    baseMemory,
+    request.userMessage,
+    starterToIntent(request.starterId)
+  )
+
+  let response: PipStructuredResponse
+  switch (mem.activeIntent) {
+    case 'education':
+      response = buildEducationResponse(request.userMessage, mem)
+      break
+    case 'spend_save':
+      response = buildSpendSaveResponse(mem, request, toolsUsed)
+      break
+    case 'affordability':
+      response = buildAffordabilityResponse(mem, request, toolsUsed)
+      break
+    case 'savings_goal':
+      response = buildSavingsGoalResponse(mem, request, toolsUsed)
+      break
+    case 'budget_builder':
+      response = buildBudgetBuilderResponse(mem, request, toolsUsed)
+      break
+    case 'spending_review':
+      response = buildSpendingReviewResponse(mem, request, toolsUsed)
+      break
+    case 'unexpected_expense':
+    case 'irregular_income':
+      response = buildUnexpectedOrIrregularResponse(mem)
+      break
+    case 'talk':
+    default:
+      response = {
+        expression: 'waving',
+        providerLabel: DETERMINISTIC_PROVIDER_LABEL,
+        honestKind: 'deterministic_guided',
+        updatedMemory: mem,
+        blocks: [
+          {
+            type: 'text',
+            content: isHinglish(mem)
+              ? 'Namaste! Main Pip hoon — aapka calm pocket-money companion. Spend vs save split, purchase check, ya monthly budget banana ho, bas seedha pooch lo.'
+              : "Hi! I'm Pip, your calm pocket-money companion. Ask me in plain English or Hinglish about splitting pocket money, checking a purchase, planning a savings goal, or understanding a money concept.",
+          },
+          {
+            type: 'single_choice',
+            prompt: 'Popular places to start:',
+            options: [
+              { label: 'Split ₹500 with friends & savings', value: 'I have 500 rupees and my friends are asking me to go out, but I also want to save.' },
+              { label: 'Can I afford a purchase?', value: 'Can I afford a purchase right now?' },
+              { label: 'Plan a savings goal', value: 'Help me plan my savings goal' },
+              { label: 'Explain 50/30/20 rule', value: 'Explain the 50/30/20 budget rule' },
+            ],
+          },
+        ],
+      }
+      break
+  }
+
+  response.metrics = {
+    latencyMs: Date.now() - startMs,
+    usedLiveLlm: false,
+    toolsUsed,
+  }
+
+  const factParts: string[] = []
+  for (const b of response.blocks) {
+    if (b.type === 'text') factParts.push(b.content)
+    if (b.type === 'calculation_result') factParts.push(`${b.title}: ${b.summary}`)
+    if (b.type === 'clarifying_question') factParts.push(`Ask user: ${b.question}`)
+  }
+
+  return {
+    response,
+    toolsUsed,
+    groundedFactsSummary: factParts.join(' | ').slice(0, 700),
   }
 }
 
 export const deterministicPipProvider: PipAIProvider = {
   id: 'deterministic',
-  label: PROVIDER_LABEL,
+  label: DETERMINISTIC_PROVIDER_LABEL,
   honestKind: 'deterministic_guided',
 
   async getStatus(): Promise<PipProviderStatus> {
     return {
       id: 'deterministic',
-      label: PROVIDER_LABEL,
+      label: DETERMINISTIC_PROVIDER_LABEL,
       honestKind: 'deterministic_guided',
       available: true,
       isLocalOnly: true,
       description:
-        'Runs 100% locally on your device using PocketWise’s verified financial engine. Zero external network calls and zero fabricated numbers.',
+        'Always-available local deterministic financial guide with multi-turn memory and verified integer-paise math. Used automatically when no on-device LLM is installed.',
     }
   },
 
@@ -723,24 +944,6 @@ export const deterministicPipProvider: PipAIProvider = {
     if (signal?.aborted) {
       throw new DOMException('Request cancelled', 'AbortError')
     }
-
-    const lastStarter = findRecentStarter(request)
-    const intent = detectIntent(request.userMessage, request.starterId, lastStarter)
-
-    switch (intent) {
-      case 'afford':
-        return handleAffordFlow(request)
-      case 'split':
-        return handleSpendSaveFlow(request)
-      case 'goal':
-        return handleSavingsGoalFlow(request)
-      case 'spending':
-        return handleSpendingFlow(request)
-      case 'budget':
-        return handleBudgetBuilderFlow(request)
-      case 'talk':
-      default:
-        return handleJustTalkFlow(request)
-    }
+    return generateDeterministicGroundedResponse(request).response
   },
 }

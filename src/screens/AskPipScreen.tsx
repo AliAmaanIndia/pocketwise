@@ -1,26 +1,33 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bookmark,
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Cpu,
   HeartHandshake,
+  History,
   Loader2,
   Lock,
+  MessageSquarePlus,
   PieChart,
   PiggyBank,
-  RotateCcw,
+  RefreshCw,
   Scale,
   Send,
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
 } from 'lucide-react'
+import { ConversationMemoryState } from '../ai/conversationMemory'
+import { PipConversationThread } from '../ai/conversationStore'
 import { askPip, getAllPipProviderStatuses } from '../ai/pipOrchestrator'
 import { buildPrivacyFilteredContext } from '../ai/privacyContext'
+import { resetAndroidConversation } from '../ai/providers/androidLocalProvider'
 import {
   PipMessage,
   PipPrivacyConsent,
@@ -31,6 +38,7 @@ import {
   PipSpendSaveSliderBlock,
   PipStarterId,
 } from '../ai/types'
+import { ModelManagerCard } from '../components/pip/ModelManagerCard'
 import { PipCharacter } from '../components/pip/PipCharacter'
 import { PlayButton, PlayCard, PlayProgressBar } from '../components/ui/PlayUI'
 import { calculateSpendSaveSplit } from '../engine/financialEngine'
@@ -46,10 +54,16 @@ interface AskPipScreenProps {
   monthlyBudget: number
   hasSavedBudget: boolean
   savingsGoals: SavingsGoalItem[]
+  threads: PipConversationThread[]
+  activeThreadId: string
   messages: PipMessage[]
+  memory: ConversationMemoryState
   savedPlans: PipSavedPlan[]
   consent: PipPrivacyConsent
-  onMessagesChange: (next: PipMessage[]) => void
+  onMessagesChange: (next: PipMessage[], memory?: ConversationMemoryState) => void
+  onCreateNewThread: () => void
+  onSelectThread: (threadId: string) => void
+  onDeleteThread: (threadId: string) => void
   onConsentChange: (next: PipPrivacyConsent) => void
   onSavePlan: (plan: PipSavedPlan) => void
   onDeletePlan: (planId: string) => void
@@ -70,20 +84,21 @@ const STARTERS: {
   icon: typeof ShoppingBag
 }[] = [
   {
+    id: 'split',
+    title: 'Spend or save?',
+    subtitle: 'Friends outing + savings',
+    prompt:
+      'I have 500 rupees and my friends are asking me to go out, but I also want to save.',
+    tone: 'bg-[#DCD0FF] border-[#C5B3FF] text-[#1E1539]',
+    icon: Scale,
+  },
+  {
     id: 'afford',
     title: 'Can I afford it?',
     subtitle: 'Check before buying',
     prompt: 'Can I afford a purchase right now?',
     tone: 'bg-[#B9EBC5] border-[#9ADCA9] text-[#07381E]',
     icon: ShoppingBag,
-  },
-  {
-    id: 'split',
-    title: 'Spend or save?',
-    subtitle: 'Interactive split slider',
-    prompt: 'Split ₹500 with ₹150 essentials',
-    tone: 'bg-[#DCD0FF] border-[#C5B3FF] text-[#1E1539]',
-    icon: Scale,
   },
   {
     id: 'goal',
@@ -111,9 +126,9 @@ const STARTERS: {
   },
   {
     id: 'talk',
-    title: 'Just talk',
-    subtitle: 'No-judgment check-in',
-    prompt: 'Hey Pip, I just want to talk about my money habits.',
+    title: 'Hinglish / Just talk',
+    subtitle: 'Ask in Hindi or English',
+    prompt: 'Mere paas 500 rupaye hain, dosto ke saath jaana hai aur bachana bhi hai.',
     tone: 'bg-[#F6F0E7] border-[#E7E2D9] text-[#263B30]',
     icon: HeartHandshake,
   },
@@ -148,6 +163,35 @@ function InteractiveSpendSaveSlider({
         <span className="rounded-full bg-[#DCD0FF] px-2.5 py-0.5 font-display text-[11px] font-bold tabular-nums text-[#1E1539]">
           Total: {formatINR(split.conservedTotal)}
         </span>
+      </div>
+
+      {/* Visual Proportional Comparison Bar */}
+      <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-[#E7E2D9]">
+        {split.availableAmount > 0 && (
+          <>
+            <div
+              className="h-full bg-[#4B82C3]"
+              style={{
+                width: `${(split.essentialsAmount / split.availableAmount) * 100}%`,
+              }}
+              title={`Essentials: ${formatINR(split.essentialsAmount)}`}
+            />
+            <div
+              className="h-full bg-[#E59A1A]"
+              style={{
+                width: `${(split.spendAmount / split.availableAmount) * 100}%`,
+              }}
+              title={`Spend: ${formatINR(split.spendAmount)}`}
+            />
+            <div
+              className="h-full bg-[#367E50]"
+              style={{
+                width: `${(split.saveAmount / split.availableAmount) * 100}%`,
+              }}
+              title={`Save: ${formatINR(split.saveAmount)}`}
+            />
+          </>
+        )}
       </div>
 
       {/* 3 Conserved Buckets */}
@@ -205,7 +249,7 @@ function InteractiveSpendSaveSlider({
       {/* Preset Chips & Save Split Draft */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {[20, 40, 50, 70].map((pct) => (
+          {[25, 40, 50, 60].map((pct) => (
             <button
               key={pct}
               type="button"
@@ -296,19 +340,15 @@ function ProposedPlanCard({
 
   return (
     <div className="rounded-3xl border-[1.5px] border-[#9ADCA9] bg-[#EEF9F1] p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <span className="inline-block rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#367E50]">
-            Proposed Plan (Draft Only)
-          </span>
-          <h3 className="mt-1 font-display text-sm font-bold text-[#07381E]">
-            {block.title}
-          </h3>
-          <p className="mt-0.5 text-xs leading-relaxed text-[#07381E]/85">
-            {block.summary}
-          </p>
-        </div>
-      </div>
+      <span className="inline-block rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#367E50]">
+        Proposed Plan (Draft Only)
+      </span>
+      <h3 className="mt-1 font-display text-sm font-bold text-[#07381E]">
+        {block.title}
+      </h3>
+      <p className="mt-0.5 text-xs leading-relaxed text-[#07381E]/85">
+        {block.summary}
+      </p>
 
       {applyError && (
         <p role="alert" className="mt-2 text-xs font-semibold text-[#BA1A1A]">
@@ -399,10 +439,16 @@ export function AskPipScreen({
   monthlyBudget,
   hasSavedBudget,
   savingsGoals,
+  threads,
+  activeThreadId,
   messages,
+  memory,
   savedPlans,
   consent,
   onMessagesChange,
+  onCreateNewThread,
+  onSelectThread,
+  onDeleteThread,
   onConsentChange,
   onSavePlan,
   onDeletePlan,
@@ -411,24 +457,34 @@ export function AskPipScreen({
 }: AskPipScreenProps) {
   const [inputText, setInputText] = useState('')
   const [isThinking, setIsThinking] = useState(false)
-  const [showPrivacyPanel, setShowPrivacyPanel] = useState(false)
-  const [showSavedPlans, setShowSavedPlans] = useState(false)
+  const [streamingText, setStreamingText] = useState('')
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null)
+  const [openDrawer, setOpenDrawer] = useState<
+    null | 'privacy' | 'models' | 'history' | 'drafts'
+  >(null)
   const [providerStatuses, setProviderStatuses] = useState<PipProviderStatus[]>([])
   const abortRef = useRef<AbortController | null>(null)
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null)
 
-  useEffect(() => {
+  const refreshProviders = useCallback(() => {
     void getAllPipProviderStatuses().then(setProviderStatuses)
   }, [])
+
+  useEffect(() => {
+    refreshProviders()
+  }, [refreshProviders])
 
   const sharedCount =
     Number(consent.shareMonthlySummary) +
     Number(consent.shareBudgetSummary) +
     Number(consent.shareSelectedSavingsGoal)
 
-  const activeProviderLabel =
-    providerStatuses.find((p) => p.available)?.label ??
-    'Guided Financial Assistant (Deterministic)'
+  const liveAndroidProvider = providerStatuses.find(
+    (p) => p.id === 'android_on_device' && p.available
+  )
+  const activeEngineLabel =
+    liveAndroidProvider?.label ?? 'Guided Financial Assistant (Deterministic)'
+  const isGenerativeLive = Boolean(liveAndroidProvider)
 
   const currentMonth = getCurrentMonthPrefix()
   const reportingMonthLabel = formatMonthLabel(currentMonth)
@@ -461,20 +517,61 @@ export function AskPipScreen({
     savingsGoals,
   ])
 
-  const sendToPip = async (text: string, starterId?: PipStarterId) => {
+  const memoryChips = useMemo(() => {
+    const chips: string[] = []
+    if (memory.availableFunds !== null) {
+      chips.push(`Available: ${formatINR(memory.availableFunds)}`)
+    }
+    if (memory.upcomingEssentials !== null) {
+      chips.push(
+        `Essentials: ${formatINR(memory.upcomingEssentials)}${
+          memory.essentialLabel && memory.essentialLabel !== 'none'
+            ? ` (${memory.essentialLabel})`
+            : ''
+        }`
+      )
+    }
+    if (memory.purchasePrice !== null) {
+      chips.push(`Purchase: ${formatINR(memory.purchasePrice)}`)
+    }
+    if (memory.savingsTarget !== null) {
+      chips.push(`Goal: ${formatINR(memory.savingsTarget)}`)
+    }
+    if (memory.monthlyBudgetMentioned !== null) {
+      chips.push(`Budget plan: ${formatINR(memory.monthlyBudgetMentioned)}`)
+    }
+    return chips
+  }, [memory])
+
+  const sendToPip = async (
+    text: string,
+    starterId?: PipStarterId,
+    options: { replaceLastPip?: boolean } = {}
+  ) => {
     const trimmed = text.trim()
     if (!trimmed || isThinking) return
 
-    const userMsg: PipMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      timestamp: Date.now(),
-      text: trimmed,
-      starterId,
+    let baseHistory = messages
+    if (options.replaceLastPip) {
+      // Remove trailing Pip reply before regenerating
+      baseHistory =
+        messages.length > 0 && messages[messages.length - 1].role === 'pip'
+          ? messages.slice(0, -1)
+          : messages
+    } else {
+      const userMsg: PipMessage = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        timestamp: Date.now(),
+        text: trimmed,
+        starterId,
+      }
+      baseHistory = [...messages, userMsg]
     }
-    const nextHistory = [...messages, userMsg]
-    onMessagesChange(nextHistory)
-    setInputText('')
+
+    onMessagesChange(baseHistory, memory)
+    if (!options.replaceLastPip) setInputText('')
+    setStreamingText('')
     setIsThinking(true)
 
     const controller = new AbortController()
@@ -485,18 +582,24 @@ export function AskPipScreen({
         {
           userMessage: trimmed,
           starterId,
-          history: nextHistory,
+          history: baseHistory,
+          memory,
           sharedContext,
         },
-        { signal: controller.signal }
+        {
+          preferredProvider: 'auto',
+          signal: controller.signal,
+          onToken: (partial) => setStreamingText(partial),
+        }
       )
+
       const pipMsg: PipMessage = {
         id: `p-${Date.now()}`,
         role: 'pip',
         timestamp: Date.now(),
         response,
       }
-      onMessagesChange([...nextHistory, pipMsg])
+      onMessagesChange([...baseHistory, pipMsg], response.updatedMemory ?? memory)
       window.requestAnimationFrame(() => {
         bottomAnchorRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
       })
@@ -510,7 +613,7 @@ export function AskPipScreen({
         timestamp: Date.now(),
         response: {
           expression: 'thinking',
-          providerLabel: activeProviderLabel,
+          providerLabel: 'Guided Financial Assistant (Deterministic)',
           honestKind: 'deterministic_guided',
           blocks: [
             {
@@ -521,10 +624,38 @@ export function AskPipScreen({
           ],
         },
       }
-      onMessagesChange([...nextHistory, errMsg])
+      onMessagesChange([...baseHistory, errMsg], memory)
     } finally {
       abortRef.current = null
+      setStreamingText('')
       setIsThinking(false)
+    }
+  }
+
+  const handleRegenerateLast = () => {
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user' && m.text)
+    if (!lastUser?.text) return
+    void sendToPip(lastUser.text, lastUser.starterId, { replaceLastPip: true })
+  }
+
+  const handleCopyMessage = async (msg: PipMessage) => {
+    if (!msg.response) return
+    const text = msg.response.blocks
+      .map((b) => {
+        if (b.type === 'text') return b.content
+        if (b.type === 'clarifying_question') return b.question
+        if (b.type === 'calculation_result') return `${b.title}: ${b.summary}`
+        if (b.type === 'proposed_plan') return `${b.title} — ${b.summary}`
+        return ''
+      })
+      .filter(Boolean)
+      .join('\n\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedMsgId(msg.id)
+      window.setTimeout(() => setCopiedMsgId(null), 2000)
+    } catch {
+      // Clipboard API unavailable in restricted webview
     }
   }
 
@@ -536,16 +667,18 @@ export function AskPipScreen({
   const handleCancelGeneration = () => {
     abortRef.current?.abort()
     setIsThinking(false)
+    setStreamingText('')
+  }
+
+  const toggleDrawer = (panel: 'privacy' | 'models' | 'history' | 'drafts') => {
+    setOpenDrawer((prev) => (prev === panel ? null : panel))
   }
 
   const renderBlock = (block: PipResponseBlock, key: string) => {
     switch (block.type) {
       case 'text':
         return (
-          <p
-            key={key}
-            className="text-sm leading-relaxed text-[#263B30]"
-          >
+          <p key={key} className="whitespace-pre-line text-sm leading-relaxed text-[#263B30]">
             {block.content}
           </p>
         )
@@ -593,18 +726,23 @@ export function AskPipScreen({
             <h3 className="font-display text-xs font-bold uppercase tracking-wide text-[#4D6357]">
               {block.title}
             </h3>
-            <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
               {block.items.map((item) => (
                 <div
                   key={item.label}
-                  className="rounded-2xl border border-[#E3EBDF] bg-white p-2.5"
+                  className="rounded-2xl border border-[#E3EBDF] bg-white p-3 text-left"
                 >
-                  <span className="block text-[10px] font-semibold text-[#4D6357]">
+                  <span className="block text-[11px] font-bold text-[#4D6357]">
                     {item.label}
                   </span>
-                  <span className="mt-0.5 block font-display text-sm font-bold tabular-nums text-[#263B30]">
+                  <span className="mt-0.5 block font-display text-base font-bold tabular-nums text-[#263B30]">
                     {formatINR(item.amount)}
                   </span>
+                  {item.note && (
+                    <p className="mt-1 text-[11px] leading-snug text-[#4D6357]">
+                      {item.note}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
@@ -762,7 +900,7 @@ export function AskPipScreen({
             {block.canEnableContext && (
               <button
                 type="button"
-                onClick={() => setShowPrivacyPanel(true)}
+                onClick={() => setOpenDrawer('privacy')}
                 className="mt-2 inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-white px-3 py-1 font-bold text-[#1E1539] shadow-2xs"
               >
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -776,67 +914,119 @@ export function AskPipScreen({
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      {/* Top Privacy & Honest Engine Bar */}
+      {/* Top Controls & Honest Active Engine Bar */}
       <PlayCard tone="white" className="p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setShowPrivacyPanel((prev) => !prev)}
-            aria-expanded={showPrivacyPanel}
-            className={`inline-flex min-h-[38px] items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
-              sharedCount === 0
-                ? 'bg-[#EEF2EB] text-[#263B30]'
-                : 'bg-[#B9EBC5] text-[#07381E]'
-            }`}
-          >
-            <ShieldCheck className="h-4 w-4 text-[#367E50]" aria-hidden="true" />
-            <span>
-              {sharedCount === 0
-                ? 'Privacy: No account data shared'
-                : `Privacy: Sharing ${sharedCount} ${sharedCount === 1 ? 'summary' : 'summaries'}`}
-            </span>
-            {showPrivacyPanel ? (
-              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => toggleDrawer('privacy')}
+              aria-expanded={openDrawer === 'privacy'}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
+                sharedCount === 0
+                  ? 'bg-[#EEF2EB] text-[#263B30]'
+                  : 'bg-[#B9EBC5] text-[#07381E]'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-[#367E50]" aria-hidden="true" />
+              <span>
+                {sharedCount === 0 ? 'Privacy: 0 shared' : `Sharing ${sharedCount}`}
+              </span>
+              {openDrawer === 'privacy' ? (
+                <ChevronUp className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3 w-3" aria-hidden="true" />
+              )}
+            </button>
 
-          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => toggleDrawer('models')}
+              aria-expanded={openDrawer === 'models'}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
+                isGenerativeLive
+                  ? 'bg-[#DCD0FF] text-[#1E1539]'
+                  : 'border border-[#D0E8D8] bg-[#FFF9F0] text-[#263B30]'
+              }`}
+            >
+              <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>AI Model</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => toggleDrawer('history')}
+              aria-expanded={openDrawer === 'history'}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#E3EBDF] bg-white px-3 py-1.5 text-xs font-semibold text-[#263B30] hover:bg-[#EEF2EB]"
+            >
+              <History className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Chats ({threads.length})</span>
+            </button>
+
             {savedPlans.length > 0 && (
               <button
                 type="button"
-                onClick={() => setShowSavedPlans((prev) => !prev)}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#FFD98E]/70 px-3 py-1 text-xs font-bold text-[#402D00]"
+                onClick={() => toggleDrawer('drafts')}
+                aria-expanded={openDrawer === 'drafts'}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#FFD98E]/70 px-3 py-1.5 text-xs font-bold text-[#402D00]"
               >
                 <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
                 Drafts ({savedPlans.length})
               </button>
             )}
-            {messages.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearHistory}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#E3EBDF] bg-white px-3 py-1 text-xs font-semibold text-[#4D6357] hover:bg-[#EEF2EB]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                New Chat
-              </button>
-            )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onCreateNewThread()
+              void resetAndroidConversation()
+              setOpenDrawer(null)
+            }}
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#367E50] px-3 py-1.5 font-display text-xs font-bold text-white"
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
+            New
+          </button>
         </div>
 
-        {/* Honest Active Engine Indicator */}
-        <div className="mt-2 flex items-center gap-1.5 px-1 text-[11px] text-[#4D6357]">
-          <Cpu className="h-3.5 w-3.5 shrink-0 text-[#367E50]" aria-hidden="true" />
+        {/* Honest Engine Mode Status Line */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-2xl bg-[#FFF9F0] px-3 py-2 text-[11px] text-[#4D6357] border border-[#E3EBDF]">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold ${
+              isGenerativeLive
+                ? 'bg-[#DCD0FF] text-[#1E1539]'
+                : 'bg-[#EEF2EB] text-[#263B30]'
+            }`}
+          >
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            {isGenerativeLive ? 'Generative On-Device AI' : 'Fallback Mode'}
+          </span>
           <span>
-            Active engine: <strong>{activeProviderLabel}</strong> · 100% local
-            session memory (never sent to third-party cloud AI).
+            Running <strong>{activeEngineLabel}</strong> · Local only, zero
+            cloud AI.
           </span>
         </div>
 
-        {/* Expandable Opt-In Privacy Context Toggles */}
-        {showPrivacyPanel && (
+        {/* Remembered Conversation Facts Strip */}
+        {memoryChips.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wide text-[#4D6357]">
+              Pip remembers:
+            </span>
+            {memoryChips.map((chip) => (
+              <span
+                key={chip}
+                className="rounded-full border border-[#D0E8D8] bg-[#EEF9F1] px-2.5 py-0.5 text-[11px] font-semibold text-[#07381E] tabular-nums"
+              >
+                {chip}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Drawer 1: Privacy Context Toggles */}
+        {openDrawer === 'privacy' && (
           <div className="mt-3 space-y-2.5 rounded-2xl border border-[#D0E8D8] bg-[#FFF9F0] p-3.5 text-xs">
             <p className="font-display text-xs font-bold text-[#263B30]">
               Choose what Pip may see (all OFF by default)
@@ -845,7 +1035,7 @@ export function AskPipScreen({
               Only anonymized totals are shared — never your email, name, or raw
               transaction notes.
             </p>
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-white px-3 py-2.5 border border-[#E3EBDF]">
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E3EBDF] bg-white px-3 py-2.5">
               <span className="font-semibold text-[#263B30]">
                 Monthly spending summary ({reportingMonthLabel})
               </span>
@@ -861,7 +1051,7 @@ export function AskPipScreen({
                 className="h-4 w-4 accent-[#367E50]"
               />
             </label>
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-white px-3 py-2.5 border border-[#E3EBDF]">
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E3EBDF] bg-white px-3 py-2.5">
               <span className="font-semibold text-[#263B30]">
                 Monthly budget &amp; remaining cushion
               </span>
@@ -877,7 +1067,7 @@ export function AskPipScreen({
                 className="h-4 w-4 accent-[#367E50]"
               />
             </label>
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-white px-3 py-2.5 border border-[#E3EBDF]">
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E3EBDF] bg-white px-3 py-2.5">
               <span className="font-semibold text-[#263B30]">
                 Primary savings goal progress
               </span>
@@ -896,8 +1086,76 @@ export function AskPipScreen({
           </div>
         )}
 
-        {/* Saved Draft Plans */}
-        {showSavedPlans && savedPlans.length > 0 && (
+        {/* Drawer 2: AI Model Manager */}
+        {openDrawer === 'models' && (
+          <div className="mt-3 rounded-2xl border border-[#C5B3FF] bg-white p-3.5">
+            <ModelManagerCard compact onRuntimeChanged={refreshProviders} />
+          </div>
+        )}
+
+        {/* Drawer 3: Multi-Conversation History */}
+        {openDrawer === 'history' && (
+          <div className="mt-3 space-y-2 rounded-2xl border border-[#E3EBDF] bg-[#FFF9F0] p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-display font-bold text-[#263B30]">
+                Session Conversations (account-isolated)
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onClearHistory()
+                  void resetAndroidConversation()
+                  setOpenDrawer(null)
+                }}
+                className="text-[11px] font-bold text-[#BA1A1A] hover:underline"
+              >
+                Clear All
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {threads.map((t) => {
+                const isCurrent = t.id === activeThreadId
+                return (
+                  <div
+                    key={t.id}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                      isCurrent
+                        ? 'border-[#367E50] bg-[#EEF9F1]'
+                        : 'border-[#E3EBDF] bg-white'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectThread(t.id)
+                        setOpenDrawer(null)
+                      }}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <span className="block truncate font-semibold text-[#263B30]">
+                        {t.title}
+                      </span>
+                      <span className="text-[10px] text-[#4D6357]">
+                        {t.messages.length} messages
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteThread(t.id)}
+                      aria-label={`Delete conversation ${t.title}`}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#4D6357] hover:bg-[#FFF0EE] hover:text-[#BA1A1A]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Drawer 4: Saved Draft Plans */}
+        {openDrawer === 'drafts' && savedPlans.length > 0 && (
           <div className="mt-3 space-y-2 rounded-2xl border border-[#F2C36B] bg-[#FFF8E8] p-3.5">
             <p className="font-display text-xs font-bold text-[#402D00]">
               Saved Draft Plans (session-only, separate from live cloud records)
@@ -935,11 +1193,11 @@ export function AskPipScreen({
               <PipCharacter expression="waving" size="md" interactive animateFloat />
             </div>
             <h1 className="mt-3 font-display text-2xl font-bold text-[#1E1539]">
-              Ask Pip anything about your money
+              Ask Pip in English, Hindi, or Hinglish
             </h1>
             <p className="mx-auto mt-1 max-w-md text-sm text-[#1E1539]/85">
-              Calm, judgment-free planning backed by exact local math. Pick a
-              topic below or type your own question.
+              Calm, multi-turn decision help backed by exact local math — no
+              judgment and no invented balances.
             </p>
           </PlayCard>
 
@@ -971,7 +1229,7 @@ export function AskPipScreen({
         </div>
       ) : (
         <div className="space-y-4" aria-live="polite">
-          {messages.map((msg) => {
+          {messages.map((msg, idx) => {
             if (msg.role === 'user') {
               return (
                 <div key={msg.id} className="flex justify-end">
@@ -984,6 +1242,7 @@ export function AskPipScreen({
 
             const resp = msg.response
             if (!resp) return null
+            const isLastMessage = idx === messages.length - 1
 
             return (
               <div key={msg.id} className="flex items-start gap-2.5">
@@ -991,30 +1250,84 @@ export function AskPipScreen({
                   <PipCharacter expression={resp.expression} size="xs" />
                 </div>
                 <div className="min-w-0 flex-1 space-y-3 rounded-3xl rounded-tl-lg border-[1.5px] border-[#E3EBDF] bg-white p-4 shadow-[0_6px_18px_rgba(38,59,48,0.05)]">
-                  {resp.blocks.map((block, idx) =>
-                    renderBlock(block, `${msg.id}-b-${idx}`)
+                  {resp.blocks.map((block, bIdx) =>
+                    renderBlock(block, `${msg.id}-b-${bIdx}`)
                   )}
+
+                  {/* Honest Provider Badge + Copy & Regenerate Controls */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EEF2EB] pt-2.5 text-[11px] text-[#4D6357]">
+                    <span className="inline-flex items-center gap-1">
+                      <Cpu className="h-3 w-3 text-[#367E50]" aria-hidden="true" />
+                      {resp.providerLabel}
+                      {resp.metrics?.usedLiveLlm && resp.metrics.latencyMs
+                        ? ` · ${(resp.metrics.latencyMs / 1000).toFixed(1)}s`
+                        : ''}
+                    </span>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyMessage(msg)}
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold hover:bg-[#EEF2EB]"
+                      >
+                        {copiedMsgId === msg.id ? (
+                          <Check className="h-3 w-3 text-[#367E50]" aria-hidden="true" />
+                        ) : (
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        {copiedMsgId === msg.id ? 'Copied' : 'Copy'}
+                      </button>
+
+                      {isLastMessage && !isThinking && (
+                        <button
+                          type="button"
+                          onClick={handleRegenerateLast}
+                          className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold hover:bg-[#EEF2EB]"
+                        >
+                          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                          Regenerate
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
             )
           })}
 
           {isThinking && (
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-start gap-2.5">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#9ADCA9] bg-[#B9EBC5]">
-                <PipCharacter expression="thinking" size="xs" />
+                <PipCharacter
+                  expression={streamingText ? 'explaining' : 'thinking'}
+                  size="xs"
+                />
               </div>
-              <div className="flex items-center gap-2 rounded-3xl border border-[#E3EBDF] bg-white px-4 py-3 text-xs font-semibold text-[#4D6357]">
-                <Loader2 className="h-4 w-4 animate-spin text-[#367E50]" aria-hidden="true" />
-                <span>Pip is working through the numbers...</span>
-                <button
-                  type="button"
-                  onClick={handleCancelGeneration}
-                  className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#FFF0EE] px-2.5 py-1 text-[11px] font-bold text-[#BA1A1A]"
-                >
-                  <Square className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
-                  Stop
-                </button>
+              <div className="min-w-0 flex-1 rounded-3xl border border-[#E3EBDF] bg-white px-4 py-3 text-sm text-[#263B30]">
+                {streamingText ? (
+                  <p className="whitespace-pre-line leading-relaxed">
+                    {streamingText}
+                    <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-[#367E50] align-middle" />
+                  </p>
+                ) : (
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#4D6357]">
+                    <Loader2
+                      className="h-4 w-4 animate-spin text-[#367E50]"
+                      aria-hidden="true"
+                    />
+                    <span>Pip is thinking through your numbers...</span>
+                  </div>
+                )}
+                <div className="mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleCancelGeneration}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#FFF0EE] px-3 py-1 text-[11px] font-bold text-[#BA1A1A]"
+                  >
+                    <Square className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+                    Stop
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1032,8 +1345,8 @@ export function AskPipScreen({
           type="text"
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
-          maxLength={300}
-          placeholder="Ask Pip (e.g., Split ₹500 with ₹150 essentials)..."
+          maxLength={400}
+          placeholder="Ask Pip naturally (English, Hindi, or Hinglish)..."
           aria-label="Message Pip"
           className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-[#263B30] placeholder:text-[#7F9688] focus:outline-none"
         />
